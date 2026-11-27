@@ -26,16 +26,21 @@ role permissions allow.
   - `routing:readonly`: queue and wrap-up names, queue filter
   - `outbound:readonly`: campaign names
 
-## 3. Add it inside Genesys Cloud (Client App integration)
+## 3. Add it inside Genesys Cloud (Client App integration), once per customer org
+
+Each customer org needs **its own** PKCE OAuth client (step 2) and one Client Application integration.
+Users then just open **Apps → Summarized Interactions**; they never enter anything.
 
 Admin → Integrations → **+ Integration** → *Client Application* → Configuration → Properties:
 
 - **Application URL**:
-  `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html?clientId=<OAUTH_CLIENT_ID>&pcEnvironment={{pcEnvironment}}`
+  `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html?clientId=<OAUTH_CLIENT_ID>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}`
 - Application type: *standalone* (shows under **Apps** in the menu)
 - Group filtering: limit to the supervisors/QA groups that should see it
+- Activate the integration
 
-`{{pcEnvironment}}` is filled in by Genesys Cloud with the org's region (e.g. `mypurecloud.de`).
+`{{gcHostOrigin}}` / `{{gcTargetEnv}}` are filled in by Genesys Cloud, so the page detects the
+org's region automatically (works for .de, .ie, etc.). The Client ID is not a secret (PKCE has no client secret).
 
 ## 4. Permissions users need
 

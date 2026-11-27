@@ -132,20 +132,12 @@
 </head>
 <body>
 
-<!-- First-time setup: shown only if no Client ID is configured (CONFIG / URL / earlier entry) -->
+<!-- Shown only if the integration URL is missing the clientId (admin configuration error). Users never type anything. -->
 <section id="loginView" class="login hidden">
-  <h3>Connect to Genesys Cloud</h3>
-  <div class="muted">OAuth client: <b>Code Authorization / PKCE</b>. Redirect URI: <span class="mono" id="redirectShow"></span></div>
-  <label>OAuth Client ID<input id="clientId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
-  <label>Region
-    <select id="region">
-      <option value="mypurecloud.de">mypurecloud.de (Frankfurt)</option>
-      <option value="mypurecloud.ie">mypurecloud.ie (Dublin)</option>
-      <option value="euw2.pure.cloud">euw2.pure.cloud (London)</option>
-      <option value="mypurecloud.com">mypurecloud.com (US East)</option>
-    </select>
-  </label>
-  <button class="pillbtn" id="btnLogin">Continue</button>
+  <h3>App not configured</h3>
+  <div class="muted" style="line-height:1.6">This page needs the OAuth Client ID in its address. A Genesys Cloud admin sets it once in
+    <b>Admin → Integrations → (this Client Application) → Configuration → Application URL</b>:</div>
+  <div class="mono" style="margin:10px 0;padding:8px;background:#f3f4f6;border-radius:4px;word-break:break-all" id="urlHint"></div>
   <div class="statusbar" id="loginStatus"></div>
 </section>
 
@@ -211,27 +203,27 @@
 <script>
 "use strict";
 /* =====================================================================
-   CONFIG – optional. Fill in to skip the first-time setup screen.
-   Can also be passed in the URL: index.html?clientId=...&pcEnvironment=mypurecloud.de
-   (In a Genesys Cloud Client App integration, use {{pcEnvironment}} for the region.)
+   CONFIG – comes from the Client App integration URL, set once by the org admin:
+   index.html?clientId=<OAuth client id>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}
+   (pcEnvironment={{pcEnvironment}} also accepted). Users never enter anything.
    ===================================================================== */
-const CONFIG = { clientId: "", region: "" };
-
-const LS = localStorage, SS = sessionStorage;
+const SS = sessionStorage;
 if (location.pathname.endsWith("/")) location.replace(location.pathname + "index.html" + location.search + location.hash);
 const REDIRECT_URI = location.origin + location.pathname;
 const CONCURRENCY = 6;
 
-// pick up clientId / region from the URL (then strip them, so the redirect URI stays exact)
 (function readUrlConfig(){
   const q = new URLSearchParams(location.search);
-  if (q.get("clientId")) LS.setItem("gcs.clientId", q.get("clientId"));
-  if (q.get("pcEnvironment")) LS.setItem("gcs.region", q.get("pcEnvironment"));
+  if (q.get("clientId")) SS.setItem("gcs.clientId", q.get("clientId").trim());
+  let region = q.get("pcEnvironment") || "";
+  const host = q.get("gcHostOrigin");                       // e.g. https://apps.mypurecloud.de
+  if (!region && host) { try { region = new URL(host).hostname.replace(/^apps\./, ""); } catch {} }
+  if (region && !region.includes("{{")) SS.setItem("gcs.region", region);
 })();
 
 const state = {
-  region: CONFIG.region || LS.getItem("gcs.region") || "mypurecloud.de",
-  clientId: CONFIG.clientId || LS.getItem("gcs.clientId") || "",
+  region: SS.getItem("gcs.region") || "mypurecloud.de",
+  clientId: SS.getItem("gcs.clientId") || "",
   token: SS.getItem("gcs.token") || "",
   conversations: [],
   detail: new Map(),
@@ -673,18 +665,12 @@ function setStatus(el,msg,err){ $(el).textContent=msg; ($(el).closest(".statusba
 function progress(v){ const p=$("prog"); if(v===undefined){ p.classList.add("hidden"); return; } p.classList.remove("hidden"); $("progBar").style.width=v==null?"8%":Math.round(v*100)+"%"; }
 function showSetup(){
   $("loginView").classList.remove("hidden"); $("appView").classList.add("hidden");
-  $("clientId").value=state.clientId; $("region").value=state.region; $("redirectShow").textContent=REDIRECT_URI;
+  $("urlHint").textContent=REDIRECT_URI+"?clientId=<OAUTH_CLIENT_ID>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}";
 }
 function showApp(){
   $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
   drawHead(); render(); loadQueueList();
 }
-$("btnLogin").onclick=()=>{
-  const id=$("clientId").value.trim();
-  if(!/^[0-9a-f-]{36}$/i.test(id)) return setStatus("loginStatus","Enter a valid Client ID (GUID).",true);
-  state.clientId=id; state.region=$("region").value; LS.setItem("gcs.clientId",id); LS.setItem("gcs.region",state.region);
-  startLogin();
-};
 $("btnSearch").onclick=search; $("btnRefresh").onclick=search; $("btnCsv").onclick=exportCsv;
 $("fText").oninput=render;
 $("tbody").onclick=e=>{ if(e.target.closest("a")) return; const tr=e.target.closest("tr.row"); if(!tr) return; state.openId=state.openId===tr.dataset.id?null:tr.dataset.id; render(); };
