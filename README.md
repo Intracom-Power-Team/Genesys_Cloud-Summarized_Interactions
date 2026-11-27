@@ -10,14 +10,14 @@ role permissions allow.
 
 1. Create a repository (e.g. `gc-summaries`) and upload `index.html`, `.nojekyll` and this README to the root.
 2. **Settings → Pages → Build and deployment**: Source = *Deploy from a branch*, Branch = `main`, folder = `/ (root)` → Save.
-3. After about a minute the page is live at `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html`.
+3. After about a minute the page is live at `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/`.
 
 ## 2. Genesys Cloud OAuth client (Admin → Integrations → OAuth)
 
 - Grant type: **Code Authorization / PKCE**
-- Authorized redirect URIs (exact match, including `/index.html`):
-  - `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html`
-  - `http://localhost:8080/index.html` (optional, for local testing)
+- Authorized redirect URIs (exact match, folder address with the trailing `/`):
+  - `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/`
+  - `http://localhost:8080/` (optional, for local testing)
 - Scopes:
   - `analytics:readonly`: interaction search
   - `speech-and-text-analytics:readonly`: summaries and categories
@@ -34,7 +34,7 @@ Users then just open **Apps → Summarized Interactions**; they never enter anyt
 Admin → Integrations → **+ Integration** → *Client Application* → Configuration → Properties:
 
 - **Application URL**:
-  `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html?clientId=<OAUTH_CLIENT_ID>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}`
+  `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/?clientId=<OAUTH_CLIENT_ID>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}`
 - Application type: *standalone* (shows under **Apps** in the menu)
 - Group filtering: limit to the supervisors/QA groups that should see it
 - Activate the integration

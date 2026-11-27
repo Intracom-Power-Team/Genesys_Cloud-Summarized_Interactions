@@ -208,8 +208,9 @@
    (pcEnvironment={{pcEnvironment}} also accepted). Users never enter anything.
    ===================================================================== */
 const SS = sessionStorage;
-if (location.pathname.endsWith("/")) location.replace(location.pathname + "index.html" + location.search + location.hash);
-const REDIRECT_URI = location.origin + location.pathname;
+// Redirect URI = the folder address (".../Genesys_Cloud-Summarized_Interactions/"), whether the page was opened as "/" or "/index.html".
+// It must match the OAuth client's Authorized redirect URI exactly.
+const REDIRECT_URI = location.origin + location.pathname.replace(/index\.html$/, "");
 const CONCURRENCY = 6;
 
 (function readUrlConfig(){
