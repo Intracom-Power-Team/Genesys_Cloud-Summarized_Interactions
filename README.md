@@ -1,0 +1,50 @@
+# Genesys Cloud – Summarized Interactions
+
+A single static page (`index.html`) that lists Genesys Cloud interactions that have an
+Agent Copilot / AI summary, together with their categories and summary insights.
+It runs entirely in the browser: no backend, no secrets. Each user signs in with their own
+Genesys Cloud account (OAuth Authorization Code + PKCE), so they only see what their
+role permissions allow.
+
+## 1. Publish on GitHub Pages
+
+1. Create a repository (e.g. `gc-summaries`) and upload `index.html`, `.nojekyll` and this README to the root.
+2. **Settings → Pages → Build and deployment**: Source = *Deploy from a branch*, Branch = `main`, folder = `/ (root)` → Save.
+3. After about a minute the page is live at `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html`.
+
+## 2. Genesys Cloud OAuth client (Admin → Integrations → OAuth)
+
+- Grant type: **Code Authorization / PKCE**
+- Authorized redirect URIs (exact match, including `/index.html`):
+  - `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html`
+  - `http://localhost:8080/index.html` (optional, for local testing)
+- Scopes:
+  - `analytics:readonly`: interaction search
+  - `speech-and-text-analytics:readonly`: summaries and categories
+  - `conversations:readonly`: summaries fallback endpoint
+  - `users:readonly`: agent names
+  - `routing:readonly`: queue and wrap-up names, queue filter
+  - `outbound:readonly`: campaign names
+
+## 3. Add it inside Genesys Cloud (Client App integration)
+
+Admin → Integrations → **+ Integration** → *Client Application* → Configuration → Properties:
+
+- **Application URL**:
+  `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/index.html?clientId=<OAUTH_CLIENT_ID>&pcEnvironment={{pcEnvironment}}`
+- Application type: *standalone* (shows under **Apps** in the menu)
+- Group filtering: limit to the supervisors/QA groups that should see it
+
+`{{pcEnvironment}}` is filled in by Genesys Cloud with the org's region (e.g. `mypurecloud.de`).
+
+## 4. Permissions users need
+
+Analytics › Conversation Detail › View, Speech and Text Analytics view permissions
+(summaries, categories), plus view rights for users, queues, wrap-up codes and outbound campaigns.
+
+## Notes
+
+- The interaction search runs in 7-day chunks (Genesys limit per query) and then checks each
+  interaction for a summary, so long periods with many interactions take longer. Use
+  *Max scanned*, the queue filter or a shorter period to keep it fast.
+- The Client ID is not a secret; with PKCE no client secret exists.

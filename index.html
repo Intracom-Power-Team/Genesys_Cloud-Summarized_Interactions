@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interaction Summaries</title>
+<style>
+  @import url("https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap");
+  :root{
+    --bg:#ffffff; --bar:#f4f5f9; --line:#dfe3ea; --row-alt:#eef1f8; --row-hover:#e3e8f5;
+    --text:#222833; --muted:#5f6878; --link:#1f4fb3; --navy:#1b2a57;
+    --pill:#e6eaf8; --pill-text:#1f3f9e; --accent:#ff4f1f; --ok:#16794a; --ok-bg:#e3f3ea; --err:#b42318;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 "Noto Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  .sp{flex:1}
+  .muted{color:var(--muted)}
+  .hidden{display:none!important}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  /* tabs */
+  .tabs{display:flex;gap:4px;padding:0 6px;background:#fff;border-bottom:1px solid var(--line);border-top:3px solid #2b2f36}
+  .tab{padding:10px 8px 8px;font-size:15px;color:var(--text)}
+  .tab.active{font-weight:700;color:var(--navy);border-bottom:3px solid var(--navy)}
+  /* toolbar */
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 14px;background:var(--bar);border-bottom:1px solid var(--line)}
+  .tlabel{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  .toolbar label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  input,select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid #c9cfda;border-radius:4px;background:#fff;color:var(--text)}
+  .pillbtn{display:inline-flex;align-items:center;gap:6px;background:var(--pill);color:var(--pill-text);border:1px solid #d2d9f2;border-radius:6px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer}
+  .pillbtn:hover{background:#d9dff6}
+  .pillbtn:disabled{opacity:.5;cursor:default}
+  .iconbtn{background:none;border:none;cursor:pointer;color:var(--navy);padding:4px 6px;border-radius:4px;font-size:18px;line-height:1}
+  .iconbtn:hover{background:#e3e8f5}
+  .iconbtn:disabled{opacity:.4;cursor:default}
+  .exportbtn{display:inline-flex;align-items:center;gap:8px;background:var(--navy);color:#fff;border:none;border-radius:6px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(20,30,60,.25)}
+  .exportbtn:hover{background:#26397a}
+  .exportbtn:disabled{background:#9aa3b8;cursor:default;box-shadow:none}
+  .exportbtn svg{width:16px;height:16px}
+  .updated{font-size:13px;color:var(--muted)}
+  /* period navigator */
+  .datenav{position:relative;display:flex;align-items:center;gap:2px}
+  .navarrow{background:none;border:none;color:var(--navy);cursor:pointer;font-size:11px;padding:6px 8px;border-radius:4px}
+  .navarrow:hover{background:#e3e8f5}
+  .navarrow:disabled{opacity:.35;cursor:default}
+  .datelabel{background:none;border:none;font:inherit;font-size:15px;font-weight:600;color:var(--navy);cursor:pointer;padding:4px 10px;border-radius:4px;min-width:150px}
+  .datelabel:hover{background:#e3e8f5}
+  .pop{position:absolute;top:38px;left:0;z-index:20;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 24px rgba(20,30,60,.16)}
+  .dpop{display:flex}
+  .presets{display:flex;flex-direction:column;padding:8px 0;border-right:1px solid var(--line);min-width:150px}
+  .presets button{background:none;border:none;text-align:left;font:inherit;font-size:13px;padding:7px 16px;cursor:pointer;color:var(--text)}
+  .presets button:hover{background:#eef1f8}
+  .presets button.sel{color:var(--navy);font-weight:700;box-shadow:inset 3px 0 0 var(--navy)}
+  .cal{padding:10px 14px;width:300px}
+  .calhead{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:var(--navy);margin-bottom:6px}
+  .calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;font-size:12px}
+  .calgrid .dow{color:var(--muted);font-weight:600;padding:4px 0}
+  .calgrid button{background:none;border:none;font:inherit;font-size:12px;padding:6px 0;border-radius:4px;cursor:pointer;color:var(--text)}
+  .calgrid button:hover{background:#e3e8f5}
+  .calgrid button.out{color:#b3b9c5}
+  .calgrid button.inr{background:#e6eaf8;border-radius:0}
+  .calgrid button.edge{background:var(--navy);color:#fff;border-radius:4px}
+  .calgrid button.today{box-shadow:inset 0 0 0 1px var(--navy)}
+  .calgrid button:disabled{color:#d0d4dc;cursor:default;background:none}
+  .calfoot{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px}
+  .linkbtn{background:none;border:none;color:var(--link);font:inherit;font-weight:600;cursor:pointer;padding:2px 4px}
+  /* queue multi-select */
+  .qsel{position:relative}
+  .qbtn{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:220px;max-width:320px;font:inherit;font-size:13px;padding:5px 8px;border:1px solid #c9cfda;border-radius:4px;background:#fff;color:var(--text);cursor:pointer;text-align:left}
+  .qbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .qpop{width:320px;padding:8px}
+  .qpop input[type=search]{width:100%;margin-bottom:6px}
+  .qtools{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px}
+  .qlist{max-height:280px;overflow:auto;border-top:1px solid var(--line);padding-top:4px}
+  .qlist label{display:flex!important;align-items:center;gap:8px;padding:5px 4px;border-radius:4px;color:var(--text)!important;cursor:pointer}
+  .qlist label:hover{background:#eef1f8}
+  .qfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+  /* status */
+  .statusbar{display:flex;align-items:center;gap:12px;padding:8px 14px;font-size:13px;color:var(--muted);min-height:36px}
+  .statusbar.err{color:var(--err)}
+  .progress{width:220px;height:6px;background:#e5e8ef;border-radius:3px;overflow:hidden}
+  .progress>div{height:100%;width:0;background:var(--navy);transition:width .2s}
+  /* table */
+  .tablewrap{overflow:auto}
+  table.grid{width:100%;border-collapse:collapse;font-size:13px}
+  .grid th,.grid td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);vertical-align:top}
+  .grid th:last-child,.grid td:last-child{border-right:none}
+  .grid th{font-weight:700;background:#fff;position:sticky;top:0;z-index:1;white-space:nowrap}
+  .grid th.sortable{cursor:pointer;user-select:none}
+  .grid th.sortable:hover{background:#f1f3f8}
+  .sorticon{display:inline-block;margin-left:6px;color:var(--navy);font-size:11px}
+  .grid tbody tr.row:nth-of-type(4n+3){background:var(--row-alt)}
+  tr.row{cursor:pointer}
+  tr.row:hover{background:var(--row-hover)!important}
+  tr.row.open{background:#dfe5f6!important}
+  .cid{color:var(--link);font-weight:600;white-space:nowrap}
+  .cid a{color:inherit;text-decoration:none}
+  .cid a:hover{text-decoration:underline}
+  .nowrap{white-space:nowrap}
+  .chev{color:var(--navy);display:inline-block;transition:transform .15s;font-size:12px}
+  tr.open .chev{transform:rotate(90deg)}
+  .chip{display:inline-block;padding:1px 8px;margin:1px 4px 2px 0;border-radius:10px;background:var(--ok-bg);color:var(--ok);font-size:12px;white-space:nowrap}
+  .chip.bad{background:#fde8e6;color:#b42318}.chip.warn{background:#fff4e0;color:#9a5b00}
+  .chip.neutral{background:#eef1f8;color:var(--navy)}
+  .empty{padding:28px;text-align:center;color:var(--muted)}
+  /* expanded card */
+  tr.detail>td{background:#f8f9fc;padding:16px 22px 18px 52px}
+  .dcard{background:#fff;border:1px solid var(--line);border-radius:6px;padding:16px 18px;max-width:1500px}
+  .dcard h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .dgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(300px,2fr);margin-bottom:10px}
+  .dleft{padding-right:22px}
+  .dright{padding-left:22px;border-left:1px solid var(--line)}
+  @media (max-width:1000px){.dgrid{grid-template-columns:1fr}.dleft{padding-right:0}.dright{padding-left:0;border-left:none;border-top:1px solid var(--line);padding-top:12px;margin-top:12px}}
+  .dsec{margin-bottom:16px}
+  .sumtext{white-space:pre-wrap;font-size:14px;line-height:1.55}
+  .field{margin:4px 0}.field b{color:var(--muted)}
+  .kv{width:100%;border-collapse:collapse;font-size:13px}
+  .kv td{padding:7px 8px;border-bottom:1px solid #eef0f4;vertical-align:top}
+  .kv td.k{color:var(--muted);font-weight:600;width:45%}
+  .icard{border:1px solid var(--line);border-left:3px solid var(--navy);border-radius:4px;padding:8px 10px;margin-bottom:8px;background:#fafbfd}
+  .icard .itype{font-size:12px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
+  .icard .ititle{font-weight:600}
+  details.more{margin-top:12px}
+  details.more summary{cursor:pointer;color:var(--link);font-size:12px;font-weight:600}
+  details.more .ver{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+  details.raw summary{cursor:pointer;color:var(--muted);font-size:12px}
+  details.raw pre{max-height:280px;overflow:auto;background:#f3f4f6;padding:8px;font-size:11px}
+  /* first-time setup (only when no Client ID is known) */
+  .login{max-width:520px;margin:60px auto;border:1px solid var(--line);border-radius:8px;padding:22px}
+  .login h3{margin:0 0 8px;color:var(--navy)}
+  .login label{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<!-- First-time setup: shown only if no Client ID is configured (CONFIG / URL / earlier entry) -->
+<section id="loginView" class="login hidden">
+  <h3>Connect to Genesys Cloud</h3>
+  <div class="muted">OAuth client: <b>Code Authorization / PKCE</b>. Redirect URI: <span class="mono" id="redirectShow"></span></div>
+  <label>OAuth Client ID<input id="clientId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+  <label>Region
+    <select id="region">
+      <option value="mypurecloud.de">mypurecloud.de (Frankfurt)</option>
+      <option value="mypurecloud.ie">mypurecloud.ie (Dublin)</option>
+      <option value="euw2.pure.cloud">euw2.pure.cloud (London)</option>
+      <option value="mypurecloud.com">mypurecloud.com (US East)</option>
+    </select>
+  </label>
+  <button class="pillbtn" id="btnLogin">Continue</button>
+  <div class="statusbar" id="loginStatus"></div>
+</section>
+
+<section id="appView" class="hidden">
+  <div class="tabs"><div class="tab active">Summarized Interactions</div></div>
+  <div class="toolbar">
+    <div class="datenav">
+      <button class="navarrow" id="dPrev" title="Previous period">&#9664;</button>
+      <button class="datelabel" id="dLabel"></button>
+      <button class="navarrow" id="dNext" title="Next period">&#9654;</button>
+      <div class="pop dpop hidden" id="dPop">
+        <div class="presets" id="dPresets"></div>
+        <div class="cal">
+          <div class="calhead"><button class="navarrow" id="cPrev">&#9664;</button><span id="cTitle"></span><button class="navarrow" id="cNext">&#9654;</button></div>
+          <div class="calgrid" id="cGrid"></div>
+          <div class="calfoot"><span class="muted" id="cSel"></span><span class="sp"></span>
+            <button class="linkbtn" id="cCancel">Cancel</button><button class="pillbtn" id="cApply">Apply</button></div>
+        </div>
+      </div>
+    </div>
+    <label>Media
+      <select id="fMedia">
+        <option value="">All</option><option value="voice">Voice</option><option value="message">Message</option>
+        <option value="email">Email</option><option value="chat">Chat</option><option value="callback">Callback</option>
+      </select>
+    </label>
+    <div class="tlabel">Queues
+      <div class="qsel">
+        <button class="qbtn" id="qBtn"><span id="qLabel">All queues</span><span>&#9662;</span></button>
+        <div class="pop qpop hidden" id="qPop">
+          <input type="search" id="qSearch" placeholder="Search queues">
+          <div class="qtools"><button class="linkbtn" id="qAll">Select visible</button><button class="linkbtn" id="qNone">Clear</button></div>
+          <div class="qlist" id="qList"><div class="muted" style="padding:6px">Loading queues…</div></div>
+          <div class="qfoot"><button class="pillbtn" id="qDone">Done</button></div>
+        </div>
+      </div>
+    </div>
+    <label>Max scanned
+      <select id="fMax"><option>300</option><option selected>1000</option><option>3000</option></select>
+    </label>
+    <button class="pillbtn" id="btnSearch">Search</button>
+    <span class="sp"></span>
+    <input id="fText" size="26" placeholder="Search summary, category, user…">
+    <span class="updated" id="updated"></span>
+    <button class="iconbtn" id="btnRefresh" title="Refresh" disabled>&#x21bb;</button>
+    <button class="exportbtn" id="btnCsv" disabled title="Export the listed interactions to CSV (opens in Excel)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+      Export CSV
+    </button>
+  </div>
+  <div class="statusbar" id="statusbar">
+    <span id="status">Choose a period and click Search.</span>
+    <div class="progress hidden" id="prog"><div id="progBar"></div></div>
+  </div>
+  <div class="tablewrap">
+    <table class="grid">
+      <thead><tr id="thead"></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+"use strict";
+/* =====================================================================
+   CONFIG – optional. Fill in to skip the first-time setup screen.
+   Can also be passed in the URL: index.html?clientId=...&pcEnvironment=mypurecloud.de
+   (In a Genesys Cloud Client App integration, use {{pcEnvironment}} for the region.)
+   ===================================================================== */
+const CONFIG = { clientId: "", region: "" };
+
+const LS = localStorage, SS = sessionStorage;
+if (location.pathname.endsWith("/")) location.replace(location.pathname + "index.html" + location.search + location.hash);
+const REDIRECT_URI = location.origin + location.pathname;
+const CONCURRENCY = 6;
+
+// pick up clientId / region from the URL (then strip them, so the redirect URI stays exact)
+(function readUrlConfig(){
+  const q = new URLSearchParams(location.search);
+  if (q.get("clientId")) LS.setItem("gcs.clientId", q.get("clientId"));
+  if (q.get("pcEnvironment")) LS.setItem("gcs.region", q.get("pcEnvironment"));
+})();
+
+const state = {
+  region: CONFIG.region || LS.getItem("gcs.region") || "mypurecloud.de",
+  clientId: CONFIG.clientId || LS.getItem("gcs.clientId") || "",
+  token: SS.getItem("gcs.token") || "",
+  conversations: [],
+  detail: new Map(),
+  names: { user:new Map(), queue:new Map(), wrap:new Map(), campaign:new Map() },
+  categoryNames: null,
+  queues: [],                    // [{id,name}]
+  selectedQueues: new Set(),
+  openId: null,
+  runId: 0,
+  sort: { key:"date", dir:"desc" },
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const loginHost = () => "https://login." + state.region;
+const apiHost   = () => "https://api." + state.region;
+const appsHost  = () => "https://apps." + state.region;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ============ PKCE login (automatic) ============ */
+function b64url(bytes){ let s=""; bytes=new Uint8Array(bytes); for (const b of bytes) s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+async function startLogin(){
+  if (!/^[0-9a-f-]{36}$/i.test(state.clientId)) return showSetup();
+  const verifier=b64url(crypto.getRandomValues(new Uint8Array(64)));
+  const challenge=b64url(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier)));
+  const st=b64url(crypto.getRandomValues(new Uint8Array(16)));
+  SS.setItem("gcs.verifier",verifier); SS.setItem("gcs.state",st);
+  location.assign(loginHost()+"/oauth/authorize?"+new URLSearchParams({response_type:"code",client_id:state.clientId,redirect_uri:REDIRECT_URI,code_challenge:challenge,code_challenge_method:"S256",state:st}));
+}
+async function handleRedirect(){
+  const q=new URLSearchParams(location.search);
+  if (q.get("error")){ history.replaceState(null,"",REDIRECT_URI); throw new Error("Login error: "+q.get("error")+" "+(q.get("error_description")||"")); }
+  const code=q.get("code");
+  if(!code){ if(location.search) history.replaceState(null,"",REDIRECT_URI); return false; }
+  history.replaceState(null,"",REDIRECT_URI);
+  if (q.get("state")!==SS.getItem("gcs.state")) throw new Error("OAuth state mismatch – reload the page.");
+  const r=await fetch(loginHost()+"/oauth/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:REDIRECT_URI,client_id:state.clientId,code_verifier:SS.getItem("gcs.verifier")||""})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.access_token) throw new Error("Token exchange failed ("+r.status+"): "+JSON.stringify(j));
+  state.token=j.access_token; SS.setItem("gcs.token",state.token); SS.removeItem("gcs.verifier"); SS.removeItem("gcs.state");
+  return true;
+}
+
+/* ============ API helper ============ */
+async function api(method,path,body,{allow404=false}={}){
+  for(let a=0;a<6;a++){
+    const r=await fetch(apiHost()+path,{method,headers:{Authorization:"Bearer "+state.token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+    if(r.status===429){ await sleep((Number(r.headers.get("Retry-After"))||2**a)*1000); continue; }
+    if(r.status===401){ SS.removeItem("gcs.token"); state.token=""; startLogin(); throw new Error("Session expired – signing in again…"); }
+    if(r.status===404&&allow404) return null;
+    const t=await r.text(); let j; try{ j=t?JSON.parse(t):{}; }catch{ j={raw:t}; }
+    if(!r.ok){ const e=new Error(method+" "+path.split("?")[0]+" → "+r.status+" "+(j.message||t.slice(0,200))); e.status=r.status; throw e; }
+    return j;
+  }
+  throw new Error("Rate limited too often on "+path);
+}
+async function pool(items,fn,onProgress){
+  let done=0; const q=[...items];
+  await Promise.all(Array.from({length:CONCURRENCY},async()=>{ while(q.length){ const it=q.shift(); try{ await fn(it); }catch(e){ console.warn(e); } done++; onProgress&&onProgress(done,items.length); } }));
+}
+
+/* ============ Name lookups ============ */
+async function resolveNames(kind,ids){
+  const map=state.names[kind];
+  const todo=[...new Set(ids)].filter(id=>id&&!map.has(id));
+  const paths={user:id=>[`/api/v2/users/${id}`],queue:id=>[`/api/v2/routing/queues/${id}`],wrap:id=>[`/api/v2/routing/wrapupcodes/${id}`],
+    campaign:id=>[`/api/v2/outbound/campaigns/${id}`,`/api/v2/outbound/messagingcampaigns/${id}`]}[kind];
+  await pool(todo,async id=>{
+    if(kind==="wrap"&&id==="ININ-WRAP-UP-TIMEOUT"){ map.set(id,"Wrap-up timeout"); return; }
+    for(const p of paths(id)){
+      try{ const j=await api("GET",p,null,{allow404:true}); if(j?.name){ map.set(id,j.name); return; } }
+      catch(e){ if(e.status===403) console.warn(`No permission/scope to read ${kind} names`); break; }
+    }
+    map.set(id,id);
+  });
+}
+async function loadCategoryNames(){
+  if(state.categoryNames) return state.categoryNames;
+  state.categoryNames={};
+  try{ let p=1,pc=1; do{ const j=await api("GET",`/api/v2/speechandtextanalytics/categories?pageSize=100&pageNumber=${p}`); (j.entities||[]).forEach(c=>state.categoryNames[c.id]=c.name); pc=j.pageCount||1; p++; }while(p<=pc); }
+  catch(e){ console.warn("Category list unavailable:",e.message); }
+  return state.categoryNames;
+}
+
+/* ============ Queue multi-select ============ */
+async function loadQueueList(){
+  try{
+    let p=1,pc=1; const qs=[];
+    do{ const j=await api("GET",`/api/v2/routing/queues?pageSize=100&pageNumber=${p}&sortOrder=asc`); (j.entities||[]).forEach(q=>{ qs.push({id:q.id,name:q.name}); state.names.queue.set(q.id,q.name); }); pc=j.pageCount||1; p++; }while(p<=pc);
+    state.queues=qs.sort((a,b)=>a.name.localeCompare(b.name));
+  }catch(e){ console.warn("Queue list unavailable:",e.message); $("qList").innerHTML=`<div class="muted" style="padding:6px">Queue list unavailable (needs routing:readonly scope).</div>`; return; }
+  drawQueueList();
+}
+function drawQueueList(){
+  const f=$("qSearch").value.trim().toLowerCase();
+  const list=state.queues.filter(q=>!f||q.name.toLowerCase().includes(f));
+  $("qList").innerHTML=list.length?list.map(q=>`<label><input type="checkbox" value="${q.id}" ${state.selectedQueues.has(q.id)?"checked":""}>${esc(q.name)}</label>`).join(""):`<div class="muted" style="padding:6px">No queues match.</div>`;
+}
+function updateQueueLabel(){
+  const n=state.selectedQueues.size;
+  $("qLabel").textContent=n===0?"All queues":n===1?(state.names.queue.get([...state.selectedQueues][0])||"1 queue"):`${n} queues selected`;
+  $("qBtn").title=n?[...state.selectedQueues].map(id=>state.names.queue.get(id)||id).join("\n"):"All queues";
+}
+$("qBtn").onclick=e=>{ e.stopPropagation(); closeAllPops("qPop"); $("qPop").classList.toggle("hidden"); $("qSearch").focus(); };
+$("qPop").onclick=e=>e.stopPropagation();
+$("qSearch").oninput=drawQueueList;
+$("qList").onchange=e=>{ const cb=e.target; if(cb.type!=="checkbox") return; cb.checked?state.selectedQueues.add(cb.value):state.selectedQueues.delete(cb.value); updateQueueLabel(); };
+$("qAll").onclick=()=>{ $("qList").querySelectorAll("input[type=checkbox]").forEach(cb=>{ cb.checked=true; state.selectedQueues.add(cb.value); }); updateQueueLabel(); };
+$("qNone").onclick=()=>{ state.selectedQueues.clear(); drawQueueList(); updateQueueLabel(); };
+$("qDone").onclick=()=>$("qPop").classList.add("hidden");
+
+/* ============ Search pipeline ============ */
+async function search(){
+  const from=period.from, to=new Date(Math.min(period.to, Date.now()));
+  if(!(to>from)) return setStatus("status","The selected period is in the future.",true);
+  const run=++state.runId;
+  const max=Number($("fMax").value);
+  // segment filters are ANDed; queues inside one "or" filter
+  const segFilters=[];
+  if($("fMedia").value) segFilters.push({type:"and",predicates:[{dimension:"mediaType",value:$("fMedia").value}]});
+  if(state.selectedQueues.size) segFilters.push({type:"or",predicates:[...state.selectedQueues].map(id=>({dimension:"queueId",value:id}))});
+  state.conversations=[]; state.detail.clear(); state.openId=null; render();
+  $("btnSearch").disabled=true; $("btnCsv").disabled=$("btnRefresh").disabled=true;
+  try{
+    setStatus("status","Finding interactions…"); progress(null);
+    // details query accepts max 7 days per interval → walk the period in 7-day chunks, newest first
+    const WEEK=7*864e5; let all=[], end=to.getTime(), truncated=false;
+    while(end>from.getTime()&&!truncated){
+      const start=Math.max(from.getTime(),end-WEEK);
+      const interval=new Date(start).toISOString()+"/"+new Date(end).toISOString();
+      const lbl=`${fmtShort(new Date(start))} – ${fmtShort(new Date(end-1))}`;
+      let page=1,chunkTotal=Infinity,got=0;
+      while(got<chunkTotal){
+        if(all.length>=max){ truncated=true; break; }
+        const q={interval,order:"desc",orderBy:"conversationStart",paging:{pageSize:100,pageNumber:page}};
+        if(segFilters.length) q.segmentFilters=segFilters;
+        const j=await api("POST","/api/v2/analytics/conversations/details/query",q);
+        if(run!==state.runId) return;
+        if(page===1) chunkTotal=j.totalHits??0;
+        const b=j.conversations||[]; if(!b.length) break;
+        const seen=new Set(all.map(c=>c.conversationId));
+        all.push(...b.filter(c=>!seen.has(c.conversationId))); got+=b.length; page++;
+        setStatus("status",`Scanning ${lbl}: found ${all.length} interactions so far…`);
+      }
+      end=start;
+    }
+    if(end>from.getTime()) truncated=true;
+    all=all.slice(0,max).filter(c=>c.conversationEnd);   // summaries exist only for completed interactions
+    state.conversations=all;
+    await loadCategoryNames();
+    let found=0, withIns=0;
+    await pool(all.map(c=>c.conversationId),async id=>{
+      if(run!==state.runId) return;
+      const d=await loadDetail(id); if(d.hasSummary) found++; if(d.insights.length||d.keyPoints.length) withIns++;
+    },(done,n)=>{ if(run!==state.runId) return; progress(done/n); setStatus("status",`Checking summaries ${done}/${n} – ${found} with summary`); if(done%10===0||done===n) render(); });
+    if(run!==state.runId) return;
+    setStatus("status","Resolving names…");
+    const meta=all.filter(c=>state.detail.get(c.conversationId)?.hasSummary).map(convMeta);
+    await Promise.all([resolveNames("user",meta.flatMap(m=>m.userIds)),resolveNames("queue",meta.flatMap(m=>m.queueIds)),
+      resolveNames("wrap",meta.flatMap(m=>m.wrapIds)),resolveNames("campaign",meta.flatMap(m=>m.campaignIds))]);
+    progress(1); setTimeout(()=>progress(undefined),600);
+    setStatus("status",`${found} interaction(s) with summary out of ${all.length} scanned`+(truncated?` – stopped at "Max scanned" (${max}); older interactions in the period were not checked`:"")+".");
+    $("updated").textContent="Last updated: "+new Date().toLocaleString("en-US",{month:"long",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+    $("btnCsv").disabled=$("btnRefresh").disabled=false;
+    render();
+  }catch(e){ setStatus("status",e.message,true); progress(undefined); }
+  finally{ if(run===state.runId) $("btnSearch").disabled=false; }
+}
+async function loadDetail(id){
+  if(state.detail.has(id)) return state.detail.get(id);
+  const d={summaries:[],categories:[],insights:[],keyPoints:[],summariesRaw:null,categoriesRaw:null,errors:[],hasSummary:false};
+  state.detail.set(id,d);
+  try{
+    let j=null; d.summarySource="speechandtextanalytics";
+    try{ j=await api("GET",`/api/v2/speechandtextanalytics/conversations/${id}/summaries`,null,{allow404:true}); }
+    catch(e){ if(e.status!==403&&e.status!==400) throw e; }
+    if(j===null){ j=await api("GET",`/api/v2/conversations/${id}/summaries`,null,{allow404:true}); d.summarySource="conversations"; }
+    d.summariesRaw=j; d.summaries=extractSummaries(j).filter(s=>s.fields.length||s.insights.length); d.hasSummary=d.summaries.length>0;
+    d.insights=d.summaries.flatMap(s=>s.insights); if(!d.insights.length) d.insights=findInsights(j);
+    d.keyPoints=keyPointsOf(d);
+  }catch(e){ d.errors.push(e.message); }
+  if(d.hasSummary){
+    try{ const j=await api("GET",`/api/v2/speechandtextanalytics/conversations/${id}/categories`,null,{allow404:true});
+      d.categoriesRaw=j; d.categories=extractCategories(j,state.categoryNames||{}); }
+    catch(e){ d.errors.push(e.message); }
+  }
+  return d;
+}
+
+/* ============ Parsers ============ */
+function textOf(v){ if(v==null) return ""; if(typeof v==="string") return v; if(typeof v==="object") return v.text||v.description||v.summary||v.value||v.name||""; return String(v); }
+function mapInsight(i){ return typeof i==="string"?{type:"Insight",title:i,description:"",outcome:""}:{type:textOf(i.type)||"Insight",title:textOf(i.title||i.name),description:textOf(i.description||i.text||i.value),outcome:textOf(i.outcome)}; }
+function extractSummaries(j){
+  if(!j) return [];
+  const list=Array.isArray(j)?j:(j.entities||j.summaries||(j.conversation?[j.conversation]:[j]));
+  return list.map(e=>{
+    const src=e.conversation&&typeof e.conversation==="object"&&!e.summary?e.conversation:e, f=[];
+    for(const [k,l] of [["summary","Summary"],["text","Summary"],["reason","Reason"],["resolution","Resolution"],["followup","Follow-up"],["followUp","Follow-up"],["outcome","Outcome"]]){
+      const t=textOf(src[k]); if(t&&!f.some(x=>x[1]===t)) f.push([l,t]); }
+    const raw=src.insights||e.insights;
+    const insights=Array.isArray(raw)?raw.map(mapInsight).filter(i=>i.title||i.description):[];
+    return {title:[e.summaryType,e.mediaType,e.participant?.name||e.participantName].filter(Boolean).join(" · "),fields:f,insights};
+  });
+}
+function findInsights(o,out=[]){
+  if(Array.isArray(o)) o.forEach(x=>findInsights(x,out));
+  else if(o&&typeof o==="object") for(const [k,v] of Object.entries(o)){
+    if(k==="insights"&&Array.isArray(v)) v.forEach(i=>{ if(i) out.push(mapInsight(i)); }); else findInsights(v,out);
+  }
+  return out.filter(i=>i.title||i.description);
+}
+// "• Label: value" bullet lines inside the summary text → key points (shown on the right, removed from the text)
+const BULLET=/^\s*[•●▪◦\-\*]\s+(.+?)\s*$/;
+function splitSummaryText(text){
+  const keep=[], points=[];
+  for(const line of text.split(/\r?\n/)){
+    const m=line.match(BULLET);
+    if(m){ const i=m[1].indexOf(":"); points.push(i>0?[m[1].slice(0,i).trim(),m[1].slice(i+1).trim()]:["",m[1].trim()]); }
+    else keep.push(line);
+  }
+  return {text:keep.join("\n").replace(/\n{3,}/g,"\n\n").trim(),points};
+}
+function primarySummary(d){
+  const seen=new Set();
+  return d.summaries.filter(s=>{ const k=s.fields.map(f=>f[1]).join("|"); if(!k||seen.has(k)) return false; seen.add(k); return true; });
+}
+function keyPointsOf(d){
+  const s=primarySummary(d)[0]; if(!s) return [];
+  const t=s.fields.find(f=>f[0]==="Summary"); return t?splitSummaryText(t[1]).points:[];
+}
+function extractCategories(j,names){
+  if(!j) return [];
+  const list=Array.isArray(j)?j:(j.entities||j.categories||j.detectedCategories||[]);
+  return [...new Set(list.map(c=>typeof c==="string"?(names[c]||c):(c.name||c.categoryName||names[c.id||c.categoryId]||c.id||c.categoryId)).filter(Boolean))];
+}
+const MEDIA_LABEL={voice:"Voice",callback:"Callback",chat:"Chat",email:"Email",message:"Message",cobrowse:"Cobrowse",video:"Video",screenshare:"Screen share"};
+function convMeta(c){
+  const parts=c.participants||[];
+  const sessions=p=>p.sessions||[];
+  const segs=p=>sessions(p).flatMap(s=>s.segments||[]);
+  const agents=parts.filter(p=>p.purpose==="agent"&&p.userId);
+  const cust=parts.find(p=>p.purpose==="customer"||p.purpose==="external")||{};
+  const sess=sessions(cust)[0]||parts.flatMap(sessions)[0]||{};
+  const allSess=parts.flatMap(sessions);
+  const tidy=s=>(s||"").replace(/^tel:/,"").replace(/^sip:/,"");
+  const dur=c.conversationEnd?Math.round((new Date(c.conversationEnd)-new Date(c.conversationStart))/1000):null;
+  return {
+    userIds:[...new Set(agents.map(p=>p.userId))],
+    queueIds:[...new Set(parts.flatMap(p=>segs(p).map(s=>s.queueId)).filter(Boolean))],
+    wrapIds:[...new Set(agents.flatMap(p=>segs(p).filter(s=>s.wrapUpCode).map(s=>s.wrapUpCode)))],
+    campaignIds:[...new Set(allSess.map(s=>s.outboundCampaignId).filter(Boolean))],
+    remote:cust.participantName||tidy(c.originatingDirection==="outbound"?sess.dnis:sess.ani)||"",
+    ani:tidy(sess.ani), dnis:tidy(sess.dnis),
+    media:[...new Set(allSess.map(s=>MEDIA_LABEL[s.mediaType]||s.mediaType).filter(Boolean))].join(", "),
+    dir:(c.originatingDirection||"").replace(/^./,m=>m.toUpperCase()),
+    date:new Date(c.conversationStart).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}),
+    dur:(dur==null||!isFinite(dur))?"":`${Math.floor(dur/60)}m ${dur%60}s`,
+  };
+}
+const INS_LABEL={Reason:"Reason for contact",Resolution:"Resolution",ActionItem:"Action item"};
+const outcomeCls=o=>/unresolved|not/i.test(o)?"bad":/partial/i.test(o)?"warn":"";
+const insOf=(d,type)=>(d?.insights||[]).filter(i=>i.type===type);
+const nm=(kind,ids)=>ids.map(id=>state.names[kind].get(id)||"…").join(", ");
+
+/* ============ Table ============ */
+const COLS=[
+  {key:"chev",   label:"",                      cell:()=>`<span class="chev">&#9654;</span>`},
+  {key:"id",     label:"Conversation ID",       cls:"cid", cell:(c)=>`<a href="${appsHost()}/directory/#/analytics/interactions/${c.conversationId}/admin" target="_blank" rel="noopener" title="Open in Genesys Cloud">${c.conversationId}</a>`},
+  {key:"users",  label:"Users",                 cell:(c,m)=>esc(nm("user",m.userIds))},
+  {key:"remote", label:"Remote",                cell:(c,m)=>esc(m.remote)},
+  {key:"dnis",   label:"DNIS",                  cls:"nowrap", cell:(c,m)=>esc(m.dnis)},
+  {key:"media",  label:"Media Type",            cell:(c,m)=>esc(m.media)},
+  {key:"date",   label:"Date",                  cls:"nowrap", sortable:true, cell:(c,m)=>esc(m.date)},
+  {key:"dur",    label:"Conversation Duration", cell:(c,m)=>esc(m.dur)},
+  {key:"dir",    label:"Direction",             cell:(c,m)=>esc(m.dir)},
+  {key:"queue",  label:"Queue",                 cell:(c,m)=>esc(nm("queue",m.queueIds))},
+  {key:"camp",   label:"Campaign",              cell:(c,m)=>m.campaignIds.length?esc(nm("campaign",m.campaignIds)):`<span class="muted">–</span>`},
+  {key:"wrap",   label:"Wrap-up",               cell:(c,m)=>esc(nm("wrap",m.wrapIds))},
+  {key:"cats",   label:"Categories",            cell:(c,m,d)=>d.categories.length?d.categories.map(n=>`<span class="chip">${esc(n)}</span>`).join(""):`<span class="muted">–</span>`},
+];
+function drawHead(){
+  $("thead").innerHTML=COLS.map(col=>{
+    const icon=col.sortable?`<span class="sorticon">${state.sort.key===col.key?(state.sort.dir==="desc"?"&#9660;":"&#9650;"):"&#8693;"}</span>`:"";
+    return `<th data-k="${col.key}" class="${col.sortable?"sortable":""}" ${col.key==="chev"?'style="width:28px"':""}>${col.label}${icon}</th>`;
+  }).join("");
+}
+$("thead").onclick=e=>{
+  const th=e.target.closest("th.sortable"); if(!th) return;
+  const k=th.dataset.k; state.sort=state.sort.key===k?{key:k,dir:state.sort.dir==="desc"?"asc":"desc"}:{key:k,dir:"desc"};
+  drawHead(); render();
+};
+function visibleConvs(){
+  const q=$("fText").value.trim().toLowerCase();
+  const rows=state.conversations.filter(c=>{
+    const d=state.detail.get(c.conversationId);
+    if(!(d&&d.hasSummary)) return false;                 // always: only interactions with a summary
+    if(!q) return true;
+    const m=convMeta(c);
+    const hay=[c.conversationId,m.remote,m.ani,m.dnis,m.media,nm("user",m.userIds),nm("queue",m.queueIds),nm("wrap",m.wrapIds),nm("campaign",m.campaignIds),
+      ...d.categories,...d.summaries.flatMap(s=>s.fields.map(f=>f[1])),...d.insights.map(i=>i.title+" "+i.description)].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  const dir=state.sort.dir==="asc"?1:-1;
+  return rows.sort((a,b)=>dir*(new Date(a.conversationStart)-new Date(b.conversationStart)));
+}
+function render(){
+  const rows=visibleConvs(), n=COLS.length;
+  if(!rows.length){ $("tbody").innerHTML=`<tr><td colspan="${n}" class="empty">${state.conversations.length?"No interactions with a summary.":"No results."}</td></tr>`; return; }
+  $("tbody").innerHTML=rows.map(c=>{
+    const id=c.conversationId,m=convMeta(c),d=state.detail.get(id),open=state.openId===id;
+    let h=`<tr class="row${open?" open":""}" data-id="${id}">`+COLS.map(col=>`<td class="${col.cls||""}">${col.cell(c,m,d)}</td>`).join("")+`</tr>`;
+    h+=open?`<tr class="detail"><td colspan="${n}">${detailHtml(id)}</td></tr>`:`<tr class="hidden"></tr>`;
+    return h;
+  }).join("");
+}
+
+/* ============ Expanded card: summary left | key points, categories, insights right ============ */
+function detailHtml(id){
+  const d=state.detail.get(id); if(!d) return `<span class="muted">Loading…</span>`;
+  const sumBlock=s=>(s.title?`<div class="muted" style="font-size:12px;margin:0 0 4px">${esc(s.title)}</div>`:"")+
+    s.fields.map(([k,v])=>k==="Summary"?`<div class="sumtext">${esc(splitSummaryText(v).text)}</div>`:`<div class="field"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
+  const sums=primarySummary(d);
+  let left=`<h4>Summary</h4>`;
+  if(!sums.length) left+=`<span class="muted">No summary returned.</span>`;
+  else {
+    left+=sumBlock(sums[0]);
+    if(sums.length>1) left+=`<details class="more"><summary>Other summary versions (${sums.length-1})</summary>${sums.slice(1).map(s=>`<div class="ver">${sumBlock(s)}</div>`).join("")}</details>`;
+  }
+  let right="";
+  if(d.keyPoints.length) right+=`<div class="dsec"><h4>Insights</h4><table class="kv">${d.keyPoints.map(([k,v])=>
+      `<tr><td class="k">${esc(k)}</td><td>${v.length<=14?`<span class="chip neutral">${esc(v)}</span>`:esc(v)}</td></tr>`).join("")}</table></div>`;
+  right+=`<div class="dsec"><h4>Categories</h4>${d.categories.length?d.categories.map(n=>`<span class="chip">${esc(n)}</span>`).join(""):`<span class="muted">No categories detected.</span>`}</div>`;
+  if(d.insights.length) right+=`<div class="dsec"><h4>AI Insights</h4>`+d.insights.map(i=>`<div class="icard"><div class="itype">${esc(INS_LABEL[i.type]||i.type)}${i.outcome?` <span class="chip ${outcomeCls(i.outcome)}">${esc(i.outcome)}</span>`:""}</div>
+      ${i.title?`<div class="ititle">${esc(i.title)}</div>`:""}${i.description?`<div>${esc(i.description)}</div>`:""}</div>`).join("")+`</div>`;
+  else if(!d.keyPoints.length) right+=`<div class="dsec"><h4>Insights</h4><span class="muted">No insights for this interaction.</span></div>`;
+  let h=`<div class="dcard"><div class="dgrid"><div class="dleft">${left}</div><div class="dright">${right}</div></div>`;
+  if(d.errors.length) h+=`<div class="statusbar err">${d.errors.map(esc).join("<br>")}</div>`;
+  h+=`<details class="raw"><summary>Raw API responses (${esc(d.summarySource||"")})</summary><pre>${esc(JSON.stringify({summaries:d.summariesRaw,categories:d.categoriesRaw},null,2))}</pre></details></div>`;
+  return h;
+}
+
+/* ============ CSV ============ */
+function exportCsv(){
+  const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const head=["conversationId","date","users","remote","ani","dnis","media","direction","duration","queue","campaign","wrapup","categories","summary","insights","ai_reason","ai_resolution","ai_outcome","ai_action_items"];
+  const out=[head.join(",")];
+  visibleConvs().forEach(c=>{
+    const m=convMeta(c),d=state.detail.get(c.conversationId);
+    const s=primarySummary(d)[0], st=s?.fields.find(f=>f[0]==="Summary");
+    const join=(type)=>insOf(d,type).map(i=>[i.title,i.description].filter(Boolean).join(": ")).join(" | ");
+    out.push([c.conversationId,c.conversationStart,nm("user",m.userIds),m.remote,m.ani,m.dnis,m.media,m.dir,m.dur,nm("queue",m.queueIds),nm("campaign",m.campaignIds),nm("wrap",m.wrapIds),
+      d.categories.join("; "),st?splitSummaryText(st[1]).text:"",d.keyPoints.map(([k,v])=>k?`${k}: ${v}`:v).join(" | "),
+      join("Reason"),join("Resolution"),insOf(d,"Resolution").map(i=>i.outcome).filter(Boolean).join(" | "),join("ActionItem")].map(q).join(","));
+  });
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+out.join("\r\n")],{type:"text/csv;charset=utf-8"}));
+  a.download=`summarized-interactions-${new Date().toISOString().slice(0,10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ============ Period picker (Genesys-style) ============ */
+const DAY=864e5;
+const sod=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const sow=d=>addDays(sod(d),-((d.getDay()+6)%7));      // weeks start Monday
+const som=d=>new Date(d.getFullYear(),d.getMonth(),1);
+const fmtShort=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
+const PRESETS=[
+  ["today","Today",()=>({mode:"day",from:sod(new Date())})],
+  ["yesterday","Yesterday",()=>({mode:"day",from:addDays(sod(new Date()),-1)})],
+  ["thisweek","This week",()=>({mode:"week",from:sow(new Date())})],
+  ["lastweek","Last week",()=>({mode:"week",from:addDays(sow(new Date()),-7)})],
+  ["last7","Last 7 days",()=>({mode:"custom",from:addDays(sod(new Date()),-6),to:addDays(sod(new Date()),1)})],
+  ["last30","Last 30 days",()=>({mode:"custom",from:addDays(sod(new Date()),-29),to:addDays(sod(new Date()),1)})],
+  ["thismonth","This month",()=>({mode:"month",from:som(new Date())})],
+  ["lastmonth","Last month",()=>({mode:"month",from:som(new Date(new Date().getFullYear(),new Date().getMonth()-1,1))})],
+  ["custom","Custom range",null],
+];
+let period, presetKey="thismonth", draft=null, calMonth=som(new Date());
+function withEnd(p){ if(p.to) return p; const f=p.from; p.to=p.mode==="day"?addDays(f,1):p.mode==="week"?addDays(f,7):new Date(f.getFullYear(),f.getMonth()+1,1); return p; }
+function periodLabel(p){
+  if(p.mode==="month") return p.from.toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  if(p.mode==="day") return p.from.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",year:"numeric"});
+  const last=addDays(p.to,-1); return `${fmtShort(p.from)} – ${fmtShort(last)}, ${last.getFullYear()}`;
+}
+function setPeriod(p,key){ period=withEnd(p); presetKey=key; $("dLabel").textContent=periodLabel(period); $("dNext").disabled=period.to>new Date(); }
+function shiftPeriod(dir){
+  const p=period;
+  if(p.mode==="month") setPeriod({mode:"month",from:new Date(p.from.getFullYear(),p.from.getMonth()+dir,1)},"");
+  else { const len=Math.round((p.to-p.from)/DAY); setPeriod({mode:p.mode,from:addDays(p.from,dir*len),to:p.mode==="custom"?addDays(p.to,dir*len):undefined},""); }
+  if(state.token&&state.conversations.length) search();
+}
+function openPicker(){
+  draft={from:period.from,to:addDays(period.to,-1)}; calMonth=som(period.from);
+  $("dPresets").innerHTML=PRESETS.map(([k,l])=>`<button data-k="${k}" class="${k===presetKey?"sel":""}">${l}</button>`).join("");
+  drawCal(); $("dPop").classList.remove("hidden");
+}
+function drawCal(){
+  $("cTitle").textContent=calMonth.toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  const first=sow(calMonth), today=sod(new Date());
+  let h=["Mo","Tu","We","Th","Fr","Sa","Su"].map(d=>`<span class="dow">${d}</span>`).join("");
+  for(let i=0;i<42;i++){
+    const d=addDays(first,i), t=d.getTime(), cls=[];
+    if(d.getMonth()!==calMonth.getMonth()) cls.push("out");
+    if(draft.from&&draft.to&&t>draft.from.getTime()&&t<draft.to.getTime()) cls.push("inr");
+    if((draft.from&&t===draft.from.getTime())||(draft.to&&t===draft.to.getTime())) cls.push("edge");
+    if(t===today.getTime()) cls.push("today");
+    h+=`<button data-t="${t}" class="${cls.join(" ")}" ${d>today?"disabled":""}>${d.getDate()}</button>`;
+  }
+  $("cGrid").innerHTML=h;
+  $("cSel").textContent=draft.from?`${fmtShort(draft.from)} – ${draft.to?fmtShort(draft.to):"…"}`:"Pick a start day";
+  $("cApply").disabled=!(draft.from&&draft.to);
+}
+$("dLabel").onclick=e=>{ e.stopPropagation(); const hidden=$("dPop").classList.contains("hidden"); closeAllPops(); if(hidden) openPicker(); };
+$("dPrev").onclick=()=>shiftPeriod(-1);
+$("dNext").onclick=()=>shiftPeriod(1);
+$("dPop").onclick=e=>e.stopPropagation();
+$("cPrev").onclick=()=>{ calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()-1,1); drawCal(); };
+$("cNext").onclick=()=>{ calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+1,1); drawCal(); };
+$("cGrid").onclick=e=>{
+  const b=e.target.closest("button[data-t]"); if(!b) return;
+  const d=new Date(Number(b.dataset.t));
+  if(!draft.from||draft.to) draft={from:d,to:null}; else if(d<draft.from) draft={from:d,to:draft.from}; else draft.to=d;
+  presetKey="custom"; [...$("dPresets").children].forEach(x=>x.classList.toggle("sel",x.dataset.k==="custom"));
+  drawCal();
+};
+$("dPresets").onclick=e=>{
+  const b=e.target.closest("button[data-k]"); if(!b) return;
+  const pr=PRESETS.find(p=>p[0]===b.dataset.k);
+  if(!pr[2]){ draft={from:null,to:null}; presetKey="custom"; [...$("dPresets").children].forEach(x=>x.classList.toggle("sel",x===b)); drawCal(); return; }
+  setPeriod(pr[2](),pr[0]); $("dPop").classList.add("hidden");
+};
+$("cApply").onclick=()=>{ setPeriod({mode:"custom",from:draft.from,to:addDays(draft.to,1)},"custom"); $("dPop").classList.add("hidden"); };
+$("cCancel").onclick=()=>$("dPop").classList.add("hidden");
+setPeriod({mode:"month",from:som(new Date())},"thismonth");
+
+/* ============ UI wiring ============ */
+function closeAllPops(except){ ["dPop","qPop"].forEach(id=>{ if(id!==except) $(id).classList.add("hidden"); }); }
+document.addEventListener("click",()=>closeAllPops());
+function setStatus(el,msg,err){ $(el).textContent=msg; ($(el).closest(".statusbar")||$(el)).classList.toggle("err",!!err); }
+function progress(v){ const p=$("prog"); if(v===undefined){ p.classList.add("hidden"); return; } p.classList.remove("hidden"); $("progBar").style.width=v==null?"8%":Math.round(v*100)+"%"; }
+function showSetup(){
+  $("loginView").classList.remove("hidden"); $("appView").classList.add("hidden");
+  $("clientId").value=state.clientId; $("region").value=state.region; $("redirectShow").textContent=REDIRECT_URI;
+}
+function showApp(){
+  $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
+  drawHead(); render(); loadQueueList();
+}
+$("btnLogin").onclick=()=>{
+  const id=$("clientId").value.trim();
+  if(!/^[0-9a-f-]{36}$/i.test(id)) return setStatus("loginStatus","Enter a valid Client ID (GUID).",true);
+  state.clientId=id; state.region=$("region").value; LS.setItem("gcs.clientId",id); LS.setItem("gcs.region",state.region);
+  startLogin();
+};
+$("btnSearch").onclick=search; $("btnRefresh").onclick=search; $("btnCsv").onclick=exportCsv;
+$("fText").oninput=render;
+$("tbody").onclick=e=>{ if(e.target.closest("a")) return; const tr=e.target.closest("tr.row"); if(!tr) return; state.openId=state.openId===tr.dataset.id?null:tr.dataset.id; render(); };
+
+(async()=>{
+  try{ if(await handleRedirect()) return showApp(); }
+  catch(e){ showSetup(); setStatus("loginStatus",e.message,true); return; }
+  if(state.token) showApp(); else startLogin();   // no visible login step: goes straight to Genesys sign-in (SSO if already signed in)
+})();
+</script>
+</body>
+</html>
