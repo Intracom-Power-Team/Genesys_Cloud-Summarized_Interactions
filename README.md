@@ -36,6 +36,8 @@ Admin → Integrations → **+ Integration** → *Client Application* → Config
 - **Application URL**:
   `https://intracom-power-team.github.io/Genesys_Cloud-Summarized_Interactions/?clientId=<OAUTH_CLIENT_ID>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}`
 - Application type: *standalone* (shows under **Apps** in the menu)
+- **Iframe Sandbox Options**: `allow-scripts,allow-same-origin,allow-forms,allow-modals,allow-downloads`
+  (`allow-downloads` is required for the Export button; without it Chrome silently blocks the file)
 - Group filtering: limit to the supervisors/QA groups that should see it
 - Activate the integration
 

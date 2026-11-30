@@ -124,6 +124,29 @@
   details.more .ver{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
   details.raw summary{cursor:pointer;color:var(--muted);font-size:12px}
   details.raw pre{max-height:280px;overflow:auto;background:#f3f4f6;padding:8px;font-size:11px}
+  /* export drawer */
+  .drawer-mask{position:fixed;inset:0;background:rgba(20,30,60,.18);z-index:40}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:380px;max-width:100vw;background:#fff;border-left:1px solid var(--line);box-shadow:-6px 0 24px rgba(20,30,60,.14);z-index:41;display:flex;flex-direction:column}
+  .dhead{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 8px}
+  .dhead h2{margin:0;font-size:19px;font-weight:700;color:var(--text)}
+  .dbody{flex:1;overflow:auto;padding:4px 18px 12px}
+  .dfoot{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+  .fl{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--text);margin:14px 0}
+  .fl select,.fl input{font-weight:400;font-size:13px;padding:7px 9px}
+  .req{color:var(--err)}
+  .clearable{position:relative}.clearable input{width:100%;padding-right:30px}
+  .clr{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--muted)}
+  .cb{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;color:var(--text)}
+  .cb input{width:16px;height:16px}
+  .acc{border-top:1px solid var(--line);margin-top:10px}
+  .acchead{display:flex;justify-content:space-between;align-items:center;width:100%;background:none;border:none;font:inherit;font-size:15px;font-weight:700;padding:12px 0 4px;cursor:pointer;color:var(--text)}
+  .acc:not(.open) .accbody{display:none}
+  .acc:not(.open) .caret{transform:rotate(180deg)}
+  .caret{font-size:10px;color:var(--muted)}
+  .colgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin-top:4px}
+  .colgrid .cb{margin:4px 0;font-size:12.5px}
+  .fcount{font-size:12px;margin-top:-6px}
+  .dnote{font-size:12px;margin-top:14px;line-height:1.5}
   /* first-time setup (only when no Client ID is known) */
   .login{max-width:520px;margin:60px auto;border:1px solid var(--line);border-radius:8px;padding:22px}
   .login h3{margin:0 0 8px;color:var(--navy)}
@@ -183,9 +206,9 @@
     <input id="fText" size="26" placeholder="Search summary, category, user…">
     <span class="updated" id="updated"></span>
     <button class="iconbtn" id="btnRefresh" title="Refresh" disabled>&#x21bb;</button>
-    <button class="exportbtn" id="btnCsv" disabled title="Export the listed interactions to CSV (opens in Excel)">
+    <button class="exportbtn" id="btnCsv" disabled title="Export the listed interactions (CSV or Excel)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
-      Export CSV
+      Export
     </button>
   </div>
   <div class="statusbar" id="statusbar">
@@ -199,6 +222,58 @@
     </table>
   </div>
 </section>
+
+<!-- Export drawer (Genesys-style side panel) -->
+<div class="drawer-mask hidden" id="xMask"></div>
+<aside class="drawer hidden" id="xDrawer" aria-label="Export">
+  <div class="dhead"><h2>Export</h2><button class="iconbtn" id="xClose" title="Close">&#x2715;</button></div>
+  <div class="dbody">
+    <label class="fl"><span>Export Name <span class="req">*</span></span>
+      <div class="clearable"><input id="xName"><button class="clr" id="xNameClr" title="Clear">&#x2715;</button></div>
+    </label>
+    <label class="fl">Format
+      <select id="xFormat"><option value="csv">CSV</option><option value="xlsx">Excel (.xlsx)</option></select>
+    </label>
+    <div class="fcount muted" id="xCount"></div>
+
+    <section class="acc open">
+      <button class="acchead" type="button">Columns<span class="caret">&#9650;</span></button>
+      <div class="accbody">
+        <label class="cb"><input type="checkbox" id="xAllCols"> Include all columns</label>
+        <label class="cb"><input type="checkbox" id="xSplitIns" checked> Insights as separate columns (one per insight)</label>
+        <div class="colgrid" id="xCols"></div>
+      </div>
+    </section>
+
+    <section class="acc open">
+      <button class="acchead" type="button">Formatting<span class="caret">&#9650;</span></button>
+      <div class="accbody">
+        <label class="fl">Duration Format
+          <select id="xDur">
+            <option value="ms">Milliseconds</option><option value="s">Seconds</option>
+            <option value="hms">hh:mm:ss</option><option value="ms_text" selected>Minutes and seconds (1m 9s)</option>
+          </select>
+        </label>
+        <label class="cb"><input type="checkbox" id="xDurHdr"> Show duration format in column headers</label>
+        <label class="fl">Time zone <select id="xTz"></select></label>
+        <label class="fl">Language
+          <select id="xLang"><option value="en">English (US)</option><option value="el">Ελληνικά</option></select>
+        </label>
+        <label class="fl" id="xDelimWrap">Delimiter
+          <select id="xDelim">
+            <option value=",">Comma (,)</option><option value=";">Semicolon (;)</option>
+            <option value="\t">Tab</option><option value="|">Pipe (|)</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <div class="dnote muted">Exports the interactions currently listed (after the period, queue and search filters), in the current sort order.
+      Emailing and scheduled exports need a server and aren't available in this page.</div>
+    <div class="statusbar" id="xStatus"></div>
+  </div>
+  <div class="dfoot"><button class="exportbtn" id="xGo">Export</button><button class="pillbtn" id="xCancel">Cancel</button></div>
+</aside>
 
 <script>
 "use strict";
@@ -566,22 +641,191 @@ function detailHtml(id){
   return h;
 }
 
-/* ============ CSV ============ */
-function exportCsv(){
-  const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-  const head=["conversationId","date","users","remote","ani","dnis","media","direction","duration","queue","campaign","wrapup","categories","summary","insights","ai_reason","ai_resolution","ai_outcome","ai_action_items"];
-  const out=[head.join(",")];
-  visibleConvs().forEach(c=>{
-    const m=convMeta(c),d=state.detail.get(c.conversationId);
-    const s=primarySummary(d)[0], st=s?.fields.find(f=>f[0]==="Summary");
-    const join=(type)=>insOf(d,type).map(i=>[i.title,i.description].filter(Boolean).join(": ")).join(" | ");
-    out.push([c.conversationId,c.conversationStart,nm("user",m.userIds),m.remote,m.ani,m.dnis,m.media,m.dir,m.dur,nm("queue",m.queueIds),nm("campaign",m.campaignIds),nm("wrap",m.wrapIds),
-      d.categories.join("; "),st?splitSummaryText(st[1]).text:"",d.keyPoints.map(([k,v])=>k?`${k}: ${v}`:v).join(" | "),
-      join("Reason"),join("Resolution"),insOf(d,"Resolution").map(i=>i.outcome).filter(Boolean).join(" | "),join("ActionItem")].map(q).join(","));
-  });
-  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+out.join("\r\n")],{type:"text/csv;charset=utf-8"}));
-  a.download=`summarized-interactions-${new Date().toISOString().slice(0,10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+/* ============ Export (CSV / XLSX) ============ */
+const XCOLS=[  // key, English header, Greek header, default on
+  ["conversationId","Conversation ID","Αναγνωριστικό συνομιλίας",1],
+  ["start","Date","Ημερομηνία",1],
+  ["end","End","Λήξη",0],
+  ["users","Users","Χρήστες",1],
+  ["remote","Remote","Απομακρυσμένος",1],
+  ["ani","ANI","ANI",1],
+  ["dnis","DNIS","DNIS",1],
+  ["media","Media Type","Τύπος μέσου",1],
+  ["direction","Direction","Κατεύθυνση",1],
+  ["duration","Conversation Duration","Διάρκεια συνομιλίας",1],
+  ["queue","Queue","Ουρά",1],
+  ["campaign","Campaign","Καμπάνια",1],
+  ["wrapup","Wrap-up","Κωδικός ολοκλήρωσης",1],
+  ["categories","Categories","Κατηγορίες",1],
+  ["summary","Summary","Σύνοψη",1],
+  ["insights","Insights","Insights",1],
+  ["aiReason","AI Reason","AI Λόγος επικοινωνίας",0],
+  ["aiResolution","AI Resolution","AI Επίλυση",0],
+  ["aiOutcome","AI Outcome","AI Έκβαση",0],
+  ["aiActions","AI Action items","AI Ενέργειες",0],
+  ["link","Genesys Cloud link","Σύνδεσμος Genesys Cloud",0],
+];
+const DUR_LABEL={ms:{en:"ms",el:"ms"},s:{en:"seconds",el:"δευτερόλεπτα"},hms:{en:"hh:mm:ss",el:"ωω:λλ:δδ"},ms_text:{en:"m s",el:"λ δ"}};
+const XPREF_KEY="gcs.exportPrefs";
+function xPrefs(){ try{ return JSON.parse(localStorage.getItem(XPREF_KEY)||"{}"); }catch{ return {}; } }
+function xSavePrefs(p){ try{ localStorage.setItem(XPREF_KEY,JSON.stringify(p)); }catch{} }
+
+function openExport(){
+  const p=xPrefs(), today=new Date().toISOString().slice(0,10);
+  $("xName").value=`${today} Summarized Interactions`;
+  $("xFormat").value=p.format||"xlsx";
+  $("xDur").value=p.dur||"ms_text"; $("xDurHdr").checked=!!p.durHdr;
+  $("xLang").value=p.lang||"en"; $("xDelim").value=p.delim||",";
+  $("xSplitIns").checked=p.splitIns!==false;
+  // time zones: local first, then a sensible list (all zones if the browser supports it)
+  const local=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let zones=["UTC","Europe/Athens","Europe/London","Europe/Dublin","Europe/Berlin","Europe/Paris","Europe/Madrid","Europe/Rome","Europe/Bucharest","Europe/Sofia","Asia/Nicosia","Europe/Istanbul","America/New_York","America/Chicago","America/Los_Angeles","Asia/Dubai"];
+  try{ if(Intl.supportedValuesOf) zones=["UTC",...Intl.supportedValuesOf("timeZone").filter(z=>z!=="UTC")]; }catch{}
+  const off=tz=>{ try{ return new Intl.DateTimeFormat("en-US",{timeZone:tz,timeZoneName:"shortOffset"}).formatToParts(new Date()).find(x=>x.type==="timeZoneName").value.replace("GMT","UTC"); }catch{ return ""; } };
+  $("xTz").innerHTML=`<option value="${local}">${esc(local.replace(/_/g," "))} (${off(local)}) (Local)</option>`+
+    zones.filter(z=>z!==local).map(z=>`<option value="${z}">${esc(z.replace(/_/g," "))} (${off(z)})</option>`).join("");
+  $("xTz").value=p.tz&&[...$("xTz").options].some(o=>o.value===p.tz)?p.tz:local;
+  const on=new Set(p.cols||XCOLS.filter(c=>c[3]).map(c=>c[0]));
+  $("xCols").innerHTML=XCOLS.map(([k,en])=>`<label class="cb"><input type="checkbox" value="${k}" ${on.has(k)?"checked":""}>${esc(en)}</label>`).join("");
+  syncAllCols(); syncFormat();
+  $("xCount").textContent=`${visibleConvs().length} interaction(s) will be exported.`;
+  setStatus("xStatus","");
+  $("xMask").classList.remove("hidden"); $("xDrawer").classList.remove("hidden"); $("xName").focus();
 }
+function closeExport(){ $("xMask").classList.add("hidden"); $("xDrawer").classList.add("hidden"); }
+function syncAllCols(){ const cbs=[...$("xCols").querySelectorAll("input")]; $("xAllCols").checked=cbs.every(c=>c.checked); $("xAllCols").indeterminate=!$("xAllCols").checked&&cbs.some(c=>c.checked); }
+function syncFormat(){ $("xDelimWrap").classList.toggle("hidden",$("xFormat").value!=="csv"); }
+
+function fmtDate(d,tz){
+  if(!d) return "";
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d);
+  const g=t=>parts.find(x=>x.type===t).value;
+  return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}:${g("second")}`;
+}
+function fmtDur(ms,mode){
+  if(ms==null||!isFinite(ms)) return "";
+  const s=Math.round(ms/1000);
+  if(mode==="ms") return ms; if(mode==="s") return s;
+  if(mode==="hms") return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,"0")).join(":");
+  return `${Math.floor(s/60)}m ${s%60}s`;
+}
+
+function buildExport(opt){
+  const convs=visibleConvs(), lang=opt.lang;
+  const cols=XCOLS.filter(c=>opt.cols.includes(c[0]));
+  // insight labels (from "• Label: value" lines) → one column each, in first-seen order
+  const insLabels=[];
+  if(opt.splitIns) convs.forEach(c=>(state.detail.get(c.conversationId)?.keyPoints||[]).forEach(([k])=>{ const l=k||"Insight"; if(!insLabels.includes(l)) insLabels.push(l); }));
+  const head=[];
+  cols.forEach(([k,en,el])=>{
+    if(k==="insights"&&opt.splitIns){ insLabels.forEach(l=>head.push(l)); return; }
+    let t=lang==="el"?el:en; if(k==="duration"&&opt.durHdr) t+=` (${DUR_LABEL[opt.dur][lang]})`; head.push(t);
+  });
+  const rows=convs.map(c=>{
+    const m=convMeta(c), d=state.detail.get(c.conversationId);
+    const s=primarySummary(d)[0], st=s?.fields.find(f=>f[0]==="Summary");
+    const joinIns=type=>insOf(d,type).map(i=>[i.title,i.description].filter(Boolean).join(": ")).join(" | ");
+    const durMs=c.conversationEnd?new Date(c.conversationEnd)-new Date(c.conversationStart):null;
+    const val={
+      conversationId:c.conversationId, start:fmtDate(new Date(c.conversationStart),opt.tz), end:c.conversationEnd?fmtDate(new Date(c.conversationEnd),opt.tz):"",
+      users:nm("user",m.userIds), remote:m.remote, ani:m.ani, dnis:m.dnis, media:m.media, direction:m.dir, duration:fmtDur(durMs,opt.dur),
+      queue:nm("queue",m.queueIds), campaign:nm("campaign",m.campaignIds), wrapup:nm("wrap",m.wrapIds), categories:d.categories.join("; "),
+      summary:st?splitSummaryText(st[1]).text:"", insights:d.keyPoints.map(([k,v])=>k?`${k}: ${v}`:v).join(" | "),
+      aiReason:joinIns("Reason"), aiResolution:joinIns("Resolution"), aiOutcome:insOf(d,"Resolution").map(i=>i.outcome).filter(Boolean).join(" | "),
+      aiActions:joinIns("ActionItem"), link:`${appsHost()}/directory/#/analytics/interactions/${c.conversationId}/admin`,
+    };
+    const r=[];
+    cols.forEach(([k])=>{
+      if(k==="insights"&&opt.splitIns){ const kp=new Map(d.keyPoints.map(([a,b])=>[a||"Insight",b])); insLabels.forEach(l=>r.push(kp.get(l)??"")); return; }
+      r.push(val[k]);
+    });
+    return r;
+  });
+  return {head,rows};
+}
+
+function toCsv({head,rows},delim){
+  const q=v=>{ const s=String(v??""); return /["\r\n]/.test(s)||s.includes(delim)?`"${s.replace(/"/g,'""')}"`:s; };
+  return "\uFEFF"+[head,...rows].map(r=>r.map(q).join(delim)).join("\r\n");   // BOM so Excel reads Greek correctly
+}
+
+/* --- minimal XLSX writer (no external library): stored ZIP + SpreadsheetML --- */
+const CRC_TABLE=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(b){ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c=CRC_TABLE[(c^b[i])&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function zipStore(files){   // files: [{name, data:Uint8Array}]
+  const enc=new TextEncoder(), chunks=[], central=[]; let offset=0;
+  const u16=n=>[n&255,(n>>>8)&255], u32=n=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];
+  for(const f of files){
+    const name=enc.encode(f.name), crc=crc32(f.data), size=f.data.length;
+    const local=new Uint8Array([...u32(0x04034b50),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(size),...u32(size),...u16(name.length),...u16(0)]);
+    chunks.push(local,name,f.data);
+    central.push(new Uint8Array([...u32(0x02014b50),...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(size),...u32(size),...u16(name.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset)]),name);
+    offset+=local.length+name.length+size;
+  }
+  const cdSize=central.reduce((a,b)=>a+b.length,0);
+  const end=new Uint8Array([...u32(0x06054b50),...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cdSize),...u32(offset),...u16(0)]);
+  return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+function toXlsx({head,rows},sheetName){
+  const x=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"");
+  const colName=i=>{ let s=""; i++; while(i>0){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; };
+  const cell=(v,r,c,style)=>{ const ref=colName(c)+(r+1);
+    if(typeof v==="number"&&isFinite(v)) return `<c r="${ref}"${style?` s="${style}"`:""}><v>${v}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"${style?` s="${style}"`:""}><is><t xml:space="preserve">${x(v)}</t></is></c>`; };
+  const widths=head.map((h,i)=>Math.min(60,Math.max(10,String(h).length+2,...rows.slice(0,200).map(r=>String(r[i]??"").length*0.9))));
+  const lastRef=colName(head.length-1)+(rows.length+1);
+  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w.toFixed(1)}" customWidth="1"/>`).join("")}</cols>
+<sheetData>${[head,...rows].map((r,ri)=>`<row r="${ri+1}">${r.map((v,ci)=>cell(v,ri,ci,ri===0?1:2)).join("")}</row>`).join("")}</sheetData>
+<autoFilter ref="A1:${lastRef}"/>
+</worksheet>`;
+  const name=x(sheetName.replace(/[\\\/\?\*\[\]:]/g," ").slice(0,31)||"Export");
+  const files={
+    "[Content_Types].xml":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "_rels/.rels":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${name.replace(/'/g,"''")}'!$A$1:$${colName(head.length-1)}$${rows.length+1}</definedName></definedNames></workbook>`,
+    "xl/_rels/workbook.xml.rels":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    "xl/styles.xml":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1B2A57"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    "xl/worksheets/sheet1.xml":sheet,
+  };
+  const enc=new TextEncoder();
+  return zipStore(Object.entries(files).map(([name,s])=>({name,data:enc.encode(s)})));
+}
+
+function download(blob,filename){
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=filename;
+  a.style.display="none"; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },2000);
+}
+function inSandboxWithoutDownloads(){
+  // A frame's own sandbox flags can't be read directly; if we are framed, remind the admin about allow-downloads.
+  try{ return window.self!==window.top; }catch{ return true; }
+}
+function runExport(){
+  const name=$("xName").value.trim();
+  if(!name) return setStatus("xStatus","Export Name is required.",true);
+  const cols=[...$("xCols").querySelectorAll("input:checked")].map(c=>c.value);
+  if(!cols.length) return setStatus("xStatus","Select at least one column.",true);
+  const opt={format:$("xFormat").value,cols,splitIns:$("xSplitIns").checked,dur:$("xDur").value,durHdr:$("xDurHdr").checked,
+    tz:$("xTz").value,lang:$("xLang").value,delim:$("xDelim").value==="\\t"?"\t":$("xDelim").value};
+  xSavePrefs({...opt,delim:$("xDelim").value});
+  try{
+    const data=buildExport(opt), safe=name.replace(/[\\\/:*?"<>|]+/g,"_");
+    if(opt.format==="xlsx") download(toXlsx(data,name),`${safe}.xlsx`);
+    else download(new Blob([toCsv(data,opt.delim)],{type:"text/csv;charset=utf-8"}),`${safe}.csv`);
+    setStatus("xStatus",`Exported ${data.rows.length} interaction(s).`+(inSandboxWithoutDownloads()?" If no file appeared, the integration needs allow-downloads in its Iframe Sandbox Options.":""));
+  }catch(e){ setStatus("xStatus","Export failed: "+e.message,true); }
+}
+$("xClose").onclick=closeExport; $("xCancel").onclick=closeExport; $("xMask").onclick=closeExport;
+$("xGo").onclick=runExport;
+$("xNameClr").onclick=()=>{ $("xName").value=""; $("xName").focus(); };
+$("xFormat").onchange=syncFormat;
+$("xAllCols").onchange=()=>{ $("xCols").querySelectorAll("input").forEach(c=>c.checked=$("xAllCols").checked); };
+$("xCols").onchange=syncAllCols;
+document.querySelectorAll("#xDrawer .acchead").forEach(b=>b.onclick=()=>b.parentElement.classList.toggle("open"));
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeExport(); });
 
 /* ============ Period picker (Genesys-style) ============ */
 const DAY=864e5;
@@ -672,7 +916,7 @@ function showApp(){
   $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
   drawHead(); render(); loadQueueList();
 }
-$("btnSearch").onclick=search; $("btnRefresh").onclick=search; $("btnCsv").onclick=exportCsv;
+$("btnSearch").onclick=search; $("btnRefresh").onclick=search; $("btnCsv").onclick=openExport;
 $("fText").oninput=render;
 $("tbody").onclick=e=>{ if(e.target.closest("a")) return; const tr=e.target.closest("tr.row"); if(!tr) return; state.openId=state.openId===tr.dataset.id?null:tr.dataset.id; render(); };
 
