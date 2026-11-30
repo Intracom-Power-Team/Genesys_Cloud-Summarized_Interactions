@@ -347,7 +347,12 @@ const FRAMED=(()=>{ try{ return window.self!==window.top; }catch{ return true; }
 let authPopup=null, authWatch=null;
 async function startLogin(){
   if (!/^[0-9a-f-]{36}$/i.test(state.clientId)) return showSetup();
-  if (FRAMED){ showApp(); return; }          // inside Genesys Cloud: no sign-in screen; signs in on first Search (popup needs a click)
+  if (FRAMED){                                // inside Genesys Cloud: silent sign-in first, no clicks
+    showApp(); setStatus("status","Connecting to Genesys Cloud…");
+    if(await silentLogin()){ setStatus("status","Choose a period and click Search."); loadQueueList(); }
+    else setStatus("status","Click Search to load interactions.");   // first Search will use the popup
+    return;
+  }
   location.assign(await authorizeUrl());      // stand-alone tab: full-page redirect
 }
 async function authorizeUrl(){
@@ -367,8 +372,31 @@ function popupLogin(then){            // must be called directly from a click ha
   clearInterval(authWatch);
   authWatch=setInterval(()=>{ if(authPopup&&authPopup.closed){ clearInterval(authWatch); if(!state.token) signinFailed("Sign-in window closed before it finished."); } },700);
 }
+// Silent sign-in: load the authorize URL in a hidden child frame. If the user already has a Genesys session,
+// login.* answers with an immediate redirect back to this page (no login page is rendered, so frame-ancestors
+// doesn't block it) and the child hands the code to us. If a login page would have to be shown, the child is
+// blocked/cross-origin and we fall back to the popup on the next click.
+let silentBusy=null;
+function silentLogin(timeoutMs=8000){
+  if(silentBusy) return silentBusy;
+  silentBusy=new Promise(resolve=>{
+    const fr=document.createElement("iframe"); fr.style.display="none"; fr.setAttribute("aria-hidden","true");
+    let done=false, t=null;
+    const finish=ok=>{ if(done) return; done=true; clearTimeout(t); window.removeEventListener("message",onMsg); fr.remove(); silentBusy=null; resolve(ok); };
+    const onMsg=async e=>{
+      if(e.source!==fr.contentWindow||e.origin!==location.origin||!e.data||e.data.type!=="gcs-auth") return;
+      try{ finish(await completeLogin(e.data.search)); }catch(err){ console.warn("silent sign-in:",err.message); finish(false); }
+    };
+    window.addEventListener("message",onMsg);
+    fr.onload=()=>{ try{ if(fr.contentWindow.location.origin!==location.origin) finish(false); }catch{ finish(false); } };  // blocked or a login page → give up
+    t=setTimeout(()=>finish(false),timeoutMs);
+    authorizeUrl().then(u=>{ fr.src=u; document.body.appendChild(fr); }).catch(()=>finish(false));
+  });
+  return silentBusy;
+}
 window.addEventListener("message",async e=>{
   if(e.origin!==location.origin||!e.data||e.data.type!=="gcs-auth") return;
+  if(!authPopup||e.source!==authPopup) return;          // only the popup; the hidden frame is handled by silentLogin
   clearInterval(authWatch);
   try{
     if(await completeLogin(e.data.search)){
@@ -406,7 +434,7 @@ async function api(method,path,body,{allow404=false}={}){
   for(let a=0;a<6;a++){
     const r=await fetch(apiHost()+path,{method,headers:{Authorization:"Bearer "+state.token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
     if(r.status===429){ await sleep((Number(r.headers.get("Retry-After"))||2**a)*1000); continue; }
-    if(r.status===401){ clearToken(); if(!FRAMED) startLogin(); throw new Error("Session expired – click Search to continue."); }
+    if(r.status===401){ clearToken(); if(!FRAMED) startLogin(); else silentLogin(); throw new Error("Session expired – reconnecting; click Search again."); }
     if(r.status===404&&allow404) return null;
     const t=await r.text(); let j; try{ j=t?JSON.parse(t):{}; }catch{ j={raw:t}; }
     if(!r.ok){ const e=new Error(method+" "+path.split("?")[0]+" → "+r.status+" "+(j.message||t.slice(0,200))); e.status=r.status; throw e; }
@@ -471,7 +499,12 @@ $("qDone").onclick=()=>$("qPop").classList.add("hidden");
 
 /* ============ Search pipeline ============ */
 async function search(){
-  if(!state.token){ if(FRAMED) return popupLogin(search); return startLogin(); }
+  if(!state.token){
+    if(!FRAMED) return startLogin();
+    setStatus("status","Connecting to Genesys Cloud…");
+    if(await silentLogin(3000)) return search();
+    return popupLogin(search);   // still within the click's activation window (~5 s), so the popup is allowed
+  }
   const from=period.from, to=new Date(Math.min(period.to, Date.now()));
   if(!(to>from)) return setStatus("status","The selected period is in the future.",true);
   const run=++state.runId;
@@ -987,6 +1020,9 @@ $("tbody").onclick=e=>{ if(e.target.closest("a")) return; const tr=e.target.clos
 
 (async()=>{
   const q=new URLSearchParams(location.search);
+  // 0) We are the hidden silent-sign-in frame inside the app frame: pass the result up and stop.
+  let parentIsApp=false; try{ parentIsApp=window.parent!==window && window.parent.location.origin===location.origin; }catch{}
+  if(parentIsApp && (q.get("code")||q.get("error"))){ window.parent.postMessage({type:"gcs-auth",search:location.search},location.origin); return; }
   // 1) We are the sign-in popup: hand the result back to the app frame that opened us, then close.
   if(!FRAMED && (window.opener || !SS.getItem("gcs.state")) && (q.get("code")||q.get("error"))){
     let ok=false; if(window.opener) try{ window.opener.postMessage({type:"gcs-auth",search:location.search},location.origin); ok=true; }catch{}
