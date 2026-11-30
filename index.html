@@ -155,6 +155,15 @@
 </head>
 <body>
 
+<!-- Shown inside Genesys Cloud: the Genesys login page refuses to be framed (CSP frame-ancestors 'none'), so sign-in runs in a popup. -->
+<section id="signinView" class="login hidden" style="text-align:center">
+  <h3>Summarized Interactions</h3>
+  <div class="muted" style="margin:6px 0 16px">Sign in with your Genesys Cloud account. A small window opens and closes by itself if you are already signed in.</div>
+  <button class="exportbtn" id="btnSignin" style="margin:0 auto">Sign in with Genesys Cloud</button>
+  <div class="statusbar" id="signinStatus" style="justify-content:center;text-align:left"></div>
+  <div id="signinAlt" class="hidden" style="font-size:13px;margin-top:6px"><a id="openTab" target="_blank" rel="noopener">Open the app in a new browser tab instead</a></div>
+</section>
+
 <!-- Shown only if the integration URL is missing the clientId (admin configuration error). Users never type anything. -->
 <section id="loginView" class="login hidden">
   <h3>App not configured</h3>
@@ -320,21 +329,46 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ============ PKCE login (automatic) ============ */
 function b64url(bytes){ let s=""; bytes=new Uint8Array(bytes); for (const b of bytes) s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+const FRAMED=(()=>{ try{ return window.self!==window.top; }catch{ return true; } })();
+let authPopup=null, authWatch=null;
 async function startLogin(){
   if (!/^[0-9a-f-]{36}$/i.test(state.clientId)) return showSetup();
+  if (FRAMED) return showSignin();          // inside Genesys Cloud: popup sign-in needs a user click
+  location.assign(await authorizeUrl());      // stand-alone tab: full-page redirect
+}
+async function authorizeUrl(){
   const verifier=b64url(crypto.getRandomValues(new Uint8Array(64)));
   const challenge=b64url(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier)));
   const st=b64url(crypto.getRandomValues(new Uint8Array(16)));
   SS.setItem("gcs.verifier",verifier); SS.setItem("gcs.state",st);
-  location.assign(loginHost()+"/oauth/authorize?"+new URLSearchParams({response_type:"code",client_id:state.clientId,redirect_uri:REDIRECT_URI,code_challenge:challenge,code_challenge_method:"S256",state:st}));
+  return loginHost()+"/oauth/authorize?"+new URLSearchParams({response_type:"code",client_id:state.clientId,redirect_uri:REDIRECT_URI,code_challenge:challenge,code_challenge_method:"S256",state:st});
 }
-async function handleRedirect(){
-  const q=new URLSearchParams(location.search);
-  if (q.get("error")){ history.replaceState(null,"",REDIRECT_URI); throw new Error("Login error: "+q.get("error")+" "+(q.get("error_description")||"")); }
-  const code=q.get("code");
-  if(!code){ if(location.search) history.replaceState(null,"",REDIRECT_URI); return false; }
-  history.replaceState(null,"",REDIRECT_URI);
-  if (q.get("state")!==SS.getItem("gcs.state")) throw new Error("OAuth state mismatch – reload the page.");
+async function popupLogin(){
+  setStatus("signinStatus","Waiting for sign-in…"); $("signinAlt").classList.add("hidden");
+  // open synchronously within the click (popup blockers), then point it at the login URL
+  authPopup=window.open("about:blank","gcsAuth","width=520,height=700");
+  if(!authPopup){ return signinFailed("The sign-in window was blocked. The integration needs allow-popups in its Iframe Sandbox Options."); }
+  try{ authPopup.location.href=await authorizeUrl(); }catch(e){ authPopup.close(); return signinFailed("Could not open sign-in: "+e.message); }
+  clearInterval(authWatch);
+  authWatch=setInterval(()=>{ if(authPopup&&authPopup.closed){ clearInterval(authWatch); if(!state.token) signinFailed("The sign-in window closed before signing in finished."); } },700);
+}
+window.addEventListener("message",async e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=="gcs-auth") return;
+  clearInterval(authWatch);
+  try{ if(await completeLogin(e.data.search)) showApp(); }
+  catch(err){ signinFailed(err.message); }
+});
+function signinFailed(msg){
+  setStatus("signinStatus",msg,true);
+  const u=new URL(REDIRECT_URI); u.searchParams.set("clientId",state.clientId); u.searchParams.set("pcEnvironment",state.region);
+  $("openTab").href=u.toString(); $("signinAlt").classList.remove("hidden");
+}
+// Exchange ?code=… (from this page's own URL, or relayed by the popup) for a token
+async function completeLogin(search){
+  const q=new URLSearchParams(search);
+  if (q.get("error")) throw new Error("Login error: "+q.get("error")+" "+(q.get("error_description")||""));
+  const code=q.get("code"); if(!code) return false;
+  if (q.get("state")!==SS.getItem("gcs.state")) throw new Error("Sign-in could not be verified (state mismatch). Please try again.");
   const r=await fetch(loginHost()+"/oauth/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
     body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:REDIRECT_URI,client_id:state.clientId,code_verifier:SS.getItem("gcs.verifier")||""})});
   const j=await r.json().catch(()=>({}));
@@ -342,13 +376,18 @@ async function handleRedirect(){
   state.token=j.access_token; SS.setItem("gcs.token",state.token); SS.removeItem("gcs.verifier"); SS.removeItem("gcs.state");
   return true;
 }
+async function handleRedirect(){
+  const search=location.search;
+  if(search) history.replaceState(null,"",REDIRECT_URI);
+  return completeLogin(search);
+}
 
 /* ============ API helper ============ */
 async function api(method,path,body,{allow404=false}={}){
   for(let a=0;a<6;a++){
     const r=await fetch(apiHost()+path,{method,headers:{Authorization:"Bearer "+state.token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
     if(r.status===429){ await sleep((Number(r.headers.get("Retry-After"))||2**a)*1000); continue; }
-    if(r.status===401){ SS.removeItem("gcs.token"); state.token=""; startLogin(); throw new Error("Session expired – signing in again…"); }
+    if(r.status===401){ SS.removeItem("gcs.token"); state.token=""; startLogin(); throw new Error("Session expired – please sign in again."); }
     if(r.status===404&&allow404) return null;
     const t=await r.text(); let j; try{ j=t?JSON.parse(t):{}; }catch{ j={raw:t}; }
     if(!r.ok){ const e=new Error(method+" "+path.split("?")[0]+" → "+r.status+" "+(j.message||t.slice(0,200))); e.status=r.status; throw e; }
@@ -908,22 +947,37 @@ function closeAllPops(except){ ["dPop","qPop"].forEach(id=>{ if(id!==except) $(i
 document.addEventListener("click",()=>closeAllPops());
 function setStatus(el,msg,err){ $(el).textContent=msg; ($(el).closest(".statusbar")||$(el)).classList.toggle("err",!!err); }
 function progress(v){ const p=$("prog"); if(v===undefined){ p.classList.add("hidden"); return; } p.classList.remove("hidden"); $("progBar").style.width=v==null?"8%":Math.round(v*100)+"%"; }
+function showSignin(){
+  $("signinView").classList.remove("hidden"); $("loginView").classList.add("hidden"); $("appView").classList.add("hidden");
+}
 function showSetup(){
-  $("loginView").classList.remove("hidden"); $("appView").classList.add("hidden");
+  $("loginView").classList.remove("hidden"); $("appView").classList.add("hidden"); $("signinView").classList.add("hidden");
   $("urlHint").textContent=REDIRECT_URI+"?clientId=<OAUTH_CLIENT_ID>&gcHostOrigin={{gcHostOrigin}}&gcTargetEnv={{gcTargetEnv}}";
 }
 function showApp(){
-  $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
+  $("loginView").classList.add("hidden"); $("signinView").classList.add("hidden"); $("appView").classList.remove("hidden");
   drawHead(); render(); loadQueueList();
 }
+$("btnSignin").onclick=popupLogin;
 $("btnSearch").onclick=search; $("btnRefresh").onclick=search; $("btnCsv").onclick=openExport;
 $("fText").oninput=render;
 $("tbody").onclick=e=>{ if(e.target.closest("a")) return; const tr=e.target.closest("tr.row"); if(!tr) return; state.openId=state.openId===tr.dataset.id?null:tr.dataset.id; render(); };
 
 (async()=>{
+  const q=new URLSearchParams(location.search);
+  // 1) We are the sign-in popup: hand the result back to the app frame that opened us, then close.
+  if(!FRAMED && (window.opener || !SS.getItem("gcs.state")) && (q.get("code")||q.get("error"))){
+    let ok=false; if(window.opener) try{ window.opener.postMessage({type:"gcs-auth",search:location.search},location.origin); ok=true; }catch{}
+    document.body.innerHTML=ok?'<div class="login" style="text-align:center"><h3>Signed in</h3><div class="muted">This window closes automatically.</div></div>'
+      :'<div class="login"><h3>Sign-in finished</h3><div class="muted">This window could not return to Genesys Cloud. Close it and click "Open the app in a new browser tab instead".</div></div>';
+    if(ok) setTimeout(()=>window.close(),400);
+    return;
+  }
+  // 2) Normal start
+  if(state.token) return showApp();
   try{ if(await handleRedirect()) return showApp(); }
-  catch(e){ showSetup(); setStatus("loginStatus",e.message,true); return; }
-  if(state.token) showApp(); else startLogin();   // no visible login step: goes straight to Genesys sign-in (SSO if already signed in)
+  catch(e){ if(FRAMED){ showSignin(); signinFailed(e.message); } else { showSetup(); setStatus("loginStatus",e.message,true); } return; }
+  startLogin();   // stand-alone: straight to Genesys sign-in; inside Genesys Cloud: one-click popup sign-in
 })();
 </script>
 </body>
