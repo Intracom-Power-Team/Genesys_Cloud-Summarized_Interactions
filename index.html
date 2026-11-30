@@ -222,6 +222,7 @@
   </div>
   <div class="statusbar" id="statusbar">
     <span id="status">Choose a period and click Search.</span>
+    <a id="statusLink" class="hidden" target="_blank" rel="noopener">Open the app in a new browser tab instead</a>
     <div class="progress hidden" id="prog"><div id="progBar"></div></div>
   </div>
   <div class="tablewrap">
@@ -309,7 +310,7 @@ const CONCURRENCY = 6;
 const state = {
   region: SS.getItem("gcs.region") || "mypurecloud.de",
   clientId: SS.getItem("gcs.clientId") || "",
-  token: SS.getItem("gcs.token") || "",
+  token: "",
   conversations: [],
   detail: new Map(),
   names: { user:new Map(), queue:new Map(), wrap:new Map(), campaign:new Map() },
@@ -327,13 +328,26 @@ const apiHost   = () => "https://api." + state.region;
 const appsHost  = () => "https://apps." + state.region;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-/* ============ PKCE login (automatic) ============ */
+/* ============ Token storage: kept for the token's lifetime (OAuth "Token Duration"), per org/client ============ */
+const TOKKEY=()=>`gcs.tok.${state.region}.${state.clientId}`;
+function loadToken(){
+  for(const st of [()=>localStorage,()=>SS]){ try{ const o=JSON.parse(st().getItem(TOKKEY())||"null"); if(o&&o.t&&o.exp>Date.now()+120000) return o.t; }catch{} }
+  return "";
+}
+function saveToken(t,expiresIn){
+  const o=JSON.stringify({t,exp:Date.now()+(Number(expiresIn)||3600)*1000});
+  try{ localStorage.setItem(TOKKEY(),o); }catch{} try{ SS.setItem(TOKKEY(),o); }catch{}
+}
+function clearToken(){ try{ localStorage.removeItem(TOKKEY()); }catch{} try{ SS.removeItem(TOKKEY()); }catch{} state.token=""; }
+state.token=loadToken();
+
+/* ============ PKCE login ============ */
 function b64url(bytes){ let s=""; bytes=new Uint8Array(bytes); for (const b of bytes) s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 const FRAMED=(()=>{ try{ return window.self!==window.top; }catch{ return true; } })();
 let authPopup=null, authWatch=null;
 async function startLogin(){
   if (!/^[0-9a-f-]{36}$/i.test(state.clientId)) return showSetup();
-  if (FRAMED) return showSignin();          // inside Genesys Cloud: popup sign-in needs a user click
+  if (FRAMED){ showApp(); return; }          // inside Genesys Cloud: no sign-in screen; signs in on first Search (popup needs a click)
   location.assign(await authorizeUrl());      // stand-alone tab: full-page redirect
 }
 async function authorizeUrl(){
@@ -343,25 +357,30 @@ async function authorizeUrl(){
   SS.setItem("gcs.verifier",verifier); SS.setItem("gcs.state",st);
   return loginHost()+"/oauth/authorize?"+new URLSearchParams({response_type:"code",client_id:state.clientId,redirect_uri:REDIRECT_URI,code_challenge:challenge,code_challenge_method:"S256",state:st});
 }
-async function popupLogin(){
-  setStatus("signinStatus","Waiting for sign-in…"); $("signinAlt").classList.add("hidden");
-  // open synchronously within the click (popup blockers), then point it at the login URL
-  authPopup=window.open("about:blank","gcsAuth","width=520,height=700");
-  if(!authPopup){ return signinFailed("The sign-in window was blocked. The integration needs allow-popups in its Iframe Sandbox Options."); }
-  try{ authPopup.location.href=await authorizeUrl(); }catch(e){ authPopup.close(); return signinFailed("Could not open sign-in: "+e.message); }
+let afterLogin=null;
+function popupLogin(then){            // must be called directly from a click handler (popup blockers)
+  afterLogin=then||null;
+  setStatus("status","Connecting to Genesys Cloud…"); $("statusLink").classList.add("hidden");
+  authPopup=window.open("about:blank","gcsAuth","width=480,height=640");
+  if(!authPopup) return signinFailed("Sign-in window was blocked. The integration needs allow-popups in its Iframe Sandbox Options.");
+  authorizeUrl().then(u=>{ authPopup.location.href=u; }).catch(err=>{ try{authPopup.close();}catch{} signinFailed("Could not start sign-in: "+err.message); });
   clearInterval(authWatch);
-  authWatch=setInterval(()=>{ if(authPopup&&authPopup.closed){ clearInterval(authWatch); if(!state.token) signinFailed("The sign-in window closed before signing in finished."); } },700);
+  authWatch=setInterval(()=>{ if(authPopup&&authPopup.closed){ clearInterval(authWatch); if(!state.token) signinFailed("Sign-in window closed before it finished."); } },700);
 }
 window.addEventListener("message",async e=>{
   if(e.origin!==location.origin||!e.data||e.data.type!=="gcs-auth") return;
   clearInterval(authWatch);
-  try{ if(await completeLogin(e.data.search)) showApp(); }
-  catch(err){ signinFailed(err.message); }
+  try{
+    if(await completeLogin(e.data.search)){
+      showApp(); setStatus("status","Connected.");
+      const next=afterLogin; afterLogin=null; if(next) next();
+    }
+  }catch(err){ signinFailed(err.message); }
 });
 function signinFailed(msg){
-  setStatus("signinStatus",msg,true);
   const u=new URL(REDIRECT_URI); u.searchParams.set("clientId",state.clientId); u.searchParams.set("pcEnvironment",state.region);
-  $("openTab").href=u.toString(); $("signinAlt").classList.remove("hidden");
+  if(!$("appView").classList.contains("hidden")){ setStatus("status",msg,true); $("statusLink").href=u.toString(); $("statusLink").classList.remove("hidden"); return; }
+  showSignin(); setStatus("signinStatus",msg,true); $("openTab").href=u.toString(); $("signinAlt").classList.remove("hidden");
 }
 // Exchange ?code=… (from this page's own URL, or relayed by the popup) for a token
 async function completeLogin(search){
@@ -373,7 +392,7 @@ async function completeLogin(search){
     body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:REDIRECT_URI,client_id:state.clientId,code_verifier:SS.getItem("gcs.verifier")||""})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.access_token) throw new Error("Token exchange failed ("+r.status+"): "+JSON.stringify(j));
-  state.token=j.access_token; SS.setItem("gcs.token",state.token); SS.removeItem("gcs.verifier"); SS.removeItem("gcs.state");
+  state.token=j.access_token; saveToken(j.access_token,j.expires_in); SS.removeItem("gcs.verifier"); SS.removeItem("gcs.state");
   return true;
 }
 async function handleRedirect(){
@@ -387,7 +406,7 @@ async function api(method,path,body,{allow404=false}={}){
   for(let a=0;a<6;a++){
     const r=await fetch(apiHost()+path,{method,headers:{Authorization:"Bearer "+state.token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
     if(r.status===429){ await sleep((Number(r.headers.get("Retry-After"))||2**a)*1000); continue; }
-    if(r.status===401){ SS.removeItem("gcs.token"); state.token=""; startLogin(); throw new Error("Session expired – please sign in again."); }
+    if(r.status===401){ clearToken(); if(!FRAMED) startLogin(); throw new Error("Session expired – click Search to continue."); }
     if(r.status===404&&allow404) return null;
     const t=await r.text(); let j; try{ j=t?JSON.parse(t):{}; }catch{ j={raw:t}; }
     if(!r.ok){ const e=new Error(method+" "+path.split("?")[0]+" → "+r.status+" "+(j.message||t.slice(0,200))); e.status=r.status; throw e; }
@@ -442,7 +461,7 @@ function updateQueueLabel(){
   $("qLabel").textContent=n===0?"All queues":n===1?(state.names.queue.get([...state.selectedQueues][0])||"1 queue"):`${n} queues selected`;
   $("qBtn").title=n?[...state.selectedQueues].map(id=>state.names.queue.get(id)||id).join("\n"):"All queues";
 }
-$("qBtn").onclick=e=>{ e.stopPropagation(); closeAllPops("qPop"); $("qPop").classList.toggle("hidden"); $("qSearch").focus(); };
+$("qBtn").onclick=e=>{ e.stopPropagation(); if(!state.token&&FRAMED) popupLogin(loadQueueList); closeAllPops("qPop"); $("qPop").classList.toggle("hidden"); $("qSearch").focus(); };
 $("qPop").onclick=e=>e.stopPropagation();
 $("qSearch").oninput=drawQueueList;
 $("qList").onchange=e=>{ const cb=e.target; if(cb.type!=="checkbox") return; cb.checked?state.selectedQueues.add(cb.value):state.selectedQueues.delete(cb.value); updateQueueLabel(); };
@@ -452,6 +471,7 @@ $("qDone").onclick=()=>$("qPop").classList.add("hidden");
 
 /* ============ Search pipeline ============ */
 async function search(){
+  if(!state.token){ if(FRAMED) return popupLogin(search); return startLogin(); }
   const from=period.from, to=new Date(Math.min(period.to, Date.now()));
   if(!(to>from)) return setStatus("status","The selected period is in the future.",true);
   const run=++state.runId;
@@ -956,9 +976,11 @@ function showSetup(){
 }
 function showApp(){
   $("loginView").classList.add("hidden"); $("signinView").classList.add("hidden"); $("appView").classList.remove("hidden");
-  drawHead(); render(); loadQueueList();
+  drawHead(); render();
+  if(state.token) loadQueueList();
+  else $("qList").innerHTML=`<div class="muted" style="padding:6px">Queues load after the first Search.</div>`;
 }
-$("btnSignin").onclick=popupLogin;
+$("btnSignin").onclick=()=>popupLogin();
 $("btnSearch").onclick=search; $("btnRefresh").onclick=search; $("btnCsv").onclick=openExport;
 $("fText").oninput=render;
 $("tbody").onclick=e=>{ if(e.target.closest("a")) return; const tr=e.target.closest("tr.row"); if(!tr) return; state.openId=state.openId===tr.dataset.id?null:tr.dataset.id; render(); };
