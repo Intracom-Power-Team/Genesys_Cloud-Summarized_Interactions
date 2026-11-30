@@ -51,6 +51,18 @@ org's region automatically (works for .de, .ie, etc.). The Client ID is not a se
 Analytics › Conversation Detail › View, Speech and Text Analytics view permissions
 (summaries, categories), plus view rights for users, queues, wrap-up codes and outbound campaigns.
 
+## Data sources and retention
+
+| Interaction age | Source | Data |
+|---|---|---|
+| up to ~10 days | `GET /api/v2/conversations/{id}/summaries` (Agent Copilot store) | Reason for call, Resolution + outcome, Follow-up, custom insights, AI vs agent-edited summary, editor, AI-suggested wrap-up codes |
+| older, or no Copilot record | `GET /api/v2/speechandtextanalytics/conversations/{id}/summaries` | Summary text only (AI original + agent-edited); Reason/Resolution/insights only if present as headings / "•" lines in the text |
+
+Per Genesys, Agent Copilot summaries persist beyond 10 days only with an STA license and **AI Insights** enabled in the
+STA program for the Copilot queues/flows, and then only for as long as the recording is kept:
+https://help.genesys.cloud/faqs/do-summaries-generated-by-agent-copilot-persist-longer-than-10-days/
+For longer-term QA reporting on reason/resolution/outcome/insights, export regularly (within 10 days).
+
 ## Notes
 
 - The interaction search runs in 7-day chunks (Genesys limit per query) and then checks each

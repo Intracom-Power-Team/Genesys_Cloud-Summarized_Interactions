@@ -119,6 +119,15 @@
   .icard{border:1px solid var(--line);border-left:3px solid var(--navy);border-radius:4px;padding:8px 10px;margin-bottom:8px;background:#fafbfd}
   .icard .itype{font-size:12px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
   .icard .ititle{font-weight:600}
+  .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:260px}
+  .small{font-size:12px;margin-top:3px}
+  .badges{margin:0 0 6px}
+  .badge{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:10px}
+  .badge.ai{background:#eef1f8;color:var(--navy)}
+  .badge.ed{background:#fff4e0;color:#9a5b00}
+  .sblock+.sblock{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+  .sagent{font-weight:700;color:var(--navy);margin-bottom:4px}
+  .srcline{font-size:12px;margin:2px 0 6px}
   details.more{margin-top:12px}
   details.more summary{cursor:pointer;color:var(--link);font-size:12px;font-weight:600}
   details.more .ver{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
@@ -543,39 +552,59 @@ async function search(){
     state.conversations=all;
     await loadCategoryNames();
     let found=0, withIns=0;
-    await pool(all.map(c=>c.conversationId),async id=>{
+    await pool(all,async c=>{
       if(run!==state.runId) return;
-      const d=await loadDetail(id); if(d.hasSummary) found++; if(d.insights.length||d.keyPoints.length) withIns++;
+      const d=await loadDetail(c); if(d.hasSummary) found++; if(d.hasStructured) withIns++;
     },(done,n)=>{ if(run!==state.runId) return; progress(done/n); setStatus("status",`Checking summaries ${done}/${n} – ${found} with summary`); if(done%10===0||done===n) render(); });
     if(run!==state.runId) return;
     setStatus("status","Resolving names…");
     const meta=all.filter(c=>state.detail.get(c.conversationId)?.hasSummary).map(convMeta);
-    await Promise.all([resolveNames("user",meta.flatMap(m=>m.userIds)),resolveNames("queue",meta.flatMap(m=>m.queueIds)),
+    const extraUsers=all.flatMap(c=>(state.detail.get(c.conversationId)?.blocks||[]).flatMap(b=>[b.agentId,b.editedById])).filter(Boolean);
+    await Promise.all([resolveNames("user",[...meta.flatMap(m=>m.userIds),...extraUsers]),resolveNames("queue",meta.flatMap(m=>m.queueIds)),
       resolveNames("wrap",meta.flatMap(m=>m.wrapIds)),resolveNames("campaign",meta.flatMap(m=>m.campaignIds))]);
     progress(1); setTimeout(()=>progress(undefined),600);
-    setStatus("status",`${found} interaction(s) with summary out of ${all.length} scanned`+(truncated?` – stopped at "Max scanned" (${max}); older interactions in the period were not checked`:"")+".");
+    setStatus("status",`${found} interaction(s) with summary (${withIns} with reason/resolution/insights) out of ${all.length} scanned`+(truncated?` – stopped at "Max scanned" (${max}); older interactions in the period were not checked`:"")+".");
     $("updated").textContent="Last updated: "+new Date().toLocaleString("en-US",{month:"long",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
     $("btnCsv").disabled=$("btnRefresh").disabled=false;
     render();
   }catch(e){ setStatus("status",e.message,true); progress(undefined); }
   finally{ if(run===state.runId) $("btnSearch").disabled=false; }
 }
-async function loadDetail(id){
+/* Two sources, one model:
+   - Agent Copilot store  GET /api/v2/conversations/{id}/summaries  → structured reason/resolution/outcome/insights,
+     AI vs edited text, editor, predicted wrap-ups. Kept ~10 days.
+   - Speech & text analytics GET /api/v2/speechandtextanalytics/conversations/{id}/summaries → long-term copy
+     (as long as the recording; needs AI Insights in the STA program). Text only → sections parsed from the text.
+   Recent interactions try Copilot first; older ones (or a Copilot 404) use STA. */
+const COPILOT_DAYS=10.5;
+async function loadDetail(c){
+  const id=c.conversationId;
   if(state.detail.has(id)) return state.detail.get(id);
-  const d={summaries:[],categories:[],insights:[],keyPoints:[],summariesRaw:null,categoriesRaw:null,errors:[],hasSummary:false};
+  const d={blocks:[],categories:[],catInfo:{},insights:[],errors:[],raw:{},source:"",hasSummary:false,hasStructured:false};
   state.detail.set(id,d);
+  const ageDays=(Date.now()-new Date(c.conversationEnd||c.conversationStart))/864e5;
   try{
-    let j=null; d.summarySource="speechandtextanalytics";
-    try{ j=await api("GET",`/api/v2/speechandtextanalytics/conversations/${id}/summaries`,null,{allow404:true}); }
-    catch(e){ if(e.status!==403&&e.status!==400) throw e; }
-    if(j===null){ j=await api("GET",`/api/v2/conversations/${id}/summaries`,null,{allow404:true}); d.summarySource="conversations"; }
-    d.summariesRaw=j; d.summaries=extractSummaries(j).filter(s=>s.fields.length||s.insights.length); d.hasSummary=d.summaries.length>0;
-    d.insights=d.summaries.flatMap(s=>s.insights); if(!d.insights.length) d.insights=findInsights(j);
-    d.keyPoints=keyPointsOf(d);
+    if(ageDays<=COPILOT_DAYS){
+      let j=null;
+      try{ j=await api("GET",`/api/v2/conversations/${id}/summaries`,null,{allow404:true}); }
+      catch(e){ if(![400,403].includes(e.status)) throw e; }
+      const blocks=j?copilotBlocks(j):[];
+      if(blocks.length){ d.blocks=blocks; d.source="copilot"; d.raw.summaries=j; }
+    }
+    if(!d.blocks.length){
+      let j=null;
+      try{ j=await api("GET",`/api/v2/speechandtextanalytics/conversations/${id}/summaries`,null,{allow404:true}); }
+      catch(e){ if(![400,403].includes(e.status)) throw e; }
+      const blocks=j?staBlocks(j):[];
+      if(blocks.length){ d.blocks=blocks; d.source="sta"; d.raw.summaries=j; d.insights=findInsights(j); }
+    }
   }catch(e){ d.errors.push(e.message); }
+  d.hasSummary=d.blocks.length>0;
+  d.hasStructured=d.blocks.some(b=>b.reason.text||b.resolution.text||b.keyPoints.length);
   if(d.hasSummary){
     try{ const j=await api("GET",`/api/v2/speechandtextanalytics/conversations/${id}/categories`,null,{allow404:true});
-      d.categoriesRaw=j; d.categories=extractCategories(j,state.categoryNames||{}); }
+      d.raw.categories=j; d.categories=extractCategories(j,state.categoryNames||{});
+      (j?.entities||[]).forEach(x=>{ if(x&&x.name) d.catInfo[x.name]=x.description||""; }); }
     catch(e){ d.errors.push(e.message); }
   }
   return d;
@@ -584,18 +613,6 @@ async function loadDetail(id){
 /* ============ Parsers ============ */
 function textOf(v){ if(v==null) return ""; if(typeof v==="string") return v; if(typeof v==="object") return v.text||v.description||v.summary||v.value||v.name||""; return String(v); }
 function mapInsight(i){ return typeof i==="string"?{type:"Insight",title:i,description:"",outcome:""}:{type:textOf(i.type)||"Insight",title:textOf(i.title||i.name),description:textOf(i.description||i.text||i.value),outcome:textOf(i.outcome)}; }
-function extractSummaries(j){
-  if(!j) return [];
-  const list=Array.isArray(j)?j:(j.entities||j.summaries||(j.conversation?[j.conversation]:[j]));
-  return list.map(e=>{
-    const src=e.conversation&&typeof e.conversation==="object"&&!e.summary?e.conversation:e, f=[];
-    for(const [k,l] of [["summary","Summary"],["text","Summary"],["reason","Reason"],["resolution","Resolution"],["followup","Follow-up"],["followUp","Follow-up"],["outcome","Outcome"]]){
-      const t=textOf(src[k]); if(t&&!f.some(x=>x[1]===t)) f.push([l,t]); }
-    const raw=src.insights||e.insights;
-    const insights=Array.isArray(raw)?raw.map(mapInsight).filter(i=>i.title||i.description):[];
-    return {title:[e.summaryType,e.mediaType,e.participant?.name||e.participantName].filter(Boolean).join(" · "),fields:f,insights};
-  });
-}
 function findInsights(o,out=[]){
   if(Array.isArray(o)) o.forEach(x=>findInsights(x,out));
   else if(o&&typeof o==="object") for(const [k,v] of Object.entries(o)){
@@ -607,21 +624,71 @@ function findInsights(o,out=[]){
 const BULLET=/^\s*[•●▪◦\-\*]\s+(.+?)\s*$/;
 function splitSummaryText(text){
   const keep=[], points=[];
-  for(const line of text.split(/\r?\n/)){
+  for(const line of String(text||"").split(/\r?\n/)){
     const m=line.match(BULLET);
     if(m){ const i=m[1].indexOf(":"); points.push(i>0?[m[1].slice(0,i).trim(),m[1].slice(i+1).trim()]:["",m[1].trim()]); }
     else keep.push(line);
   }
   return {text:keep.join("\n").replace(/\n{3,}/g,"\n\n").trim(),points};
 }
-function primarySummary(d){
-  const seen=new Set();
-  return d.summaries.filter(s=>{ const k=s.fields.map(f=>f[1]).join("|"); if(!k||seen.has(k)) return false; seen.add(k); return true; });
+// "Reason for call:" / "Resolution:" / "Details:" sections (English or Greek headings)
+const SECTION_RE=[
+  ["reason",/^\s*(reason for (the )?(call|contact)|reason contacted|contact reason|λόγος (της )?(κλήσης|επικοινωνίας))\s*:\s*(.*)$/i],
+  ["resolution",/^\s*(resolution|επίλυση)\s*:\s*(.*)$/i],
+  ["followup",/^\s*(follow[- ]?up|next steps|επόμενα βήματα|ενέργειες συνέχειας)\s*:\s*(.*)$/i],
+  ["details",/^\s*(details|summary|λεπτομέρειες|σύνοψη)\s*:\s*(.*)$/i],
+];
+function parseSummaryText(text){
+  const {text:body,points}=splitSummaryText(text);
+  const sec={reason:[],resolution:[],followup:[],details:[]}; let cur=null, found=false;
+  for(const line of body.split(/\r?\n/)){
+    let hit=null;
+    for(const [k,re] of SECTION_RE){ const m=line.match(re); if(m){ hit=k; const rest=m[m.length-1]; cur=k; found=true; if(rest.trim()) sec[k].push(rest); break; } }
+    if(hit) continue;
+    (sec[cur||"details"]).push(line);
+  }
+  const j=a=>a.join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  return {reason:j(sec.reason),resolution:j(sec.resolution),followup:j(sec.followup),details:found?j(sec.details):body,points,structured:found};
 }
-function keyPointsOf(d){
-  const s=primarySummary(d)[0]; if(!s) return [];
-  const t=s.fields.find(f=>f[0]==="Summary"); return t?splitSummaryText(t[1]).points:[];
+const stripLabel=s=>String(s||"").replace(/^[\s•●▪◦\-\*]+/,"").replace(/\s*:\s*$/,"").trim();
+function copilotBlocks(j){
+  return (j.sessionSummaries||[]).map(ss=>{
+    const aiText=ss.text||"", editedText=ss.editedSummary?.text||"";
+    const pa=parseSummaryText(aiText), pe=editedText?parseSummaryText(editedText):null;
+    const pick=(...v)=>v.find(x=>x&&String(x).trim())||"";
+    const ents=(ss.extractedEntities||[]).map(e=>[stripLabel(e.label),String(e.value??"").trim()]).filter(([k,v])=>k||v);
+    return {
+      agentId:ss.participants?.[0]?.id||"", aiText, editedText,
+      editedById:editedText?(ss.lastEditedBy?.user?.id||""):"", editedAt:editedText?(ss.editedSummary?.dateModified||""):"",
+      details:pe?pe.details:pa.details, aiDetails:pa.details,
+      reason:{text:pick(ss.editedReason?.text,pe?.reason,ss.reason?.text,pa.reason),desc:pick(ss.editedReason?.description,ss.reason?.description),conf:ss.reason?.confidence},
+      resolution:{text:pick(ss.editedResolution?.text,pe?.resolution,ss.resolution?.text,pa.resolution),desc:pick(ss.editedResolution?.description,ss.resolution?.description),
+                  outcome:pick(ss.editedResolution?.outcome,ss.resolution?.outcome),conf:ss.resolution?.confidence},
+      followup:{text:pick(ss.editedFollowup?.text,pe?.followup,ss.followup?.text,pa.followup),desc:pick(ss.followup?.description)},
+      keyPoints:(pe&&pe.points.length)?pe.points:(ents.length?ents:pa.points),
+      predicted:(ss.predictedWrapupCodes||[]).map(w=>({id:w.id,name:w.name,conf:w.confidence})).sort((a,b)=>(b.conf||0)-(a.conf||0)),
+      trigger:ss.triggerType||"", confidence:ss.confidence,
+    };
+  }).filter(b=>b.aiText||b.editedText);
 }
+function staBlocks(j){
+  const list=Array.isArray(j)?j:(j.entities||j.summaries||[]);
+  const groups=new Map();
+  list.forEach(e=>{ if(!e||!e.summary) return; const k=e.summaryId||e.agentId||"0"; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(e); });
+  return [...groups.values()].map(g=>{
+    const ai=g.find(e=>e.generated===true)||g.find(e=>e.generated!==false)||g[0];
+    const ed=g.find(e=>e.generated===false&&e!==ai);
+    const aiText=ai?.summary||"", editedText=ed?.summary||"";
+    const pa=parseSummaryText(aiText), pe=editedText?parseSummaryText(editedText):null, p=pe||pa;
+    return {
+      agentId:(ed||ai)?.agentId||"", aiText, editedText, editedById:editedText?(ed.agentId||""):"", editedAt:editedText?(ed.dateCreated||""):"",
+      details:p.details, aiDetails:pa.details,
+      reason:{text:p.reason||pa.reason,desc:""}, resolution:{text:p.resolution||pa.resolution,desc:"",outcome:""}, followup:{text:p.followup||pa.followup,desc:""},
+      keyPoints:(pe&&pe.points.length)?pe.points:pa.points, predicted:[], trigger:"",
+    };
+  });
+}
+const mainBlock=d=>d&&d.blocks.length?d.blocks[d.blocks.length-1]:null;   // last agent leg = final handling
 function extractCategories(j,names){
   if(!j) return [];
   const list=Array.isArray(j)?j:(j.entities||j.categories||j.detectedCategories||[]);
@@ -652,8 +719,16 @@ function convMeta(c){
   };
 }
 const INS_LABEL={Reason:"Reason for contact",Resolution:"Resolution",ActionItem:"Action item"};
-const outcomeCls=o=>/unresolved|not/i.test(o)?"bad":/partial/i.test(o)?"warn":"";
+const outcomeCls=o=>/unresolved|not resolved|\bnot\b|δεν επιλύθηκε|ανεπίλυτ|μη επιλυμ/i.test(o)?"bad":/partial|μέρει|μερικώς/i.test(o)?"warn":"";
 const insOf=(d,type)=>(d?.insights||[]).filter(i=>i.type===type);
+const catChip=(n,d)=>`<span class="chip" title="${esc(d.catInfo[n]||"")}">${esc(n)}</span>`;
+const pct=v=>v==null?"":` ${Math.round(v*100)}%`;
+function aiWrapCell(m,d){
+  const b=mainBlock(d), top=b&&b.predicted[0]; if(!top) return `<span class="muted">–</span>`;
+  const chosen=m.wrapIds.map(id=>state.names.wrap.get(id)).filter(Boolean);
+  const differs=chosen.length&&!chosen.includes(top.name)&&!m.wrapIds.includes(top.id);
+  return `<span class="chip ${differs?"warn":"neutral"}" title="${differs?"Differs from the agent's wrap-up":"Matches / no wrap-up chosen"}">${esc(top.name)}${pct(top.conf)}</span>`;
+}
 const nm=(kind,ids)=>ids.map(id=>state.names[kind].get(id)||"…").join(", ");
 
 /* ============ Table ============ */
@@ -670,7 +745,11 @@ const COLS=[
   {key:"queue",  label:"Queue",                 cell:(c,m)=>esc(nm("queue",m.queueIds))},
   {key:"camp",   label:"Campaign",              cell:(c,m)=>m.campaignIds.length?esc(nm("campaign",m.campaignIds)):`<span class="muted">–</span>`},
   {key:"wrap",   label:"Wrap-up",               cell:(c,m)=>esc(nm("wrap",m.wrapIds))},
-  {key:"cats",   label:"Categories",            cell:(c,m,d)=>d.categories.length?d.categories.map(n=>`<span class="chip">${esc(n)}</span>`).join(""):`<span class="muted">–</span>`},
+  {key:"aiwrap", label:"AI-suggested Wrap-up",  cell:(c,m,d)=>aiWrapCell(m,d)},
+  {key:"reason", label:"Reason for call",       cell:(c,m,d)=>{ const b=mainBlock(d); return b&&b.reason.text?`<div class="clamp" title="${esc(b.reason.text)}">${esc(b.reason.text)}</div>`:`<span class="muted">–</span>`; }},
+  {key:"resol",  label:"Resolution",            cell:(c,m,d)=>{ const b=mainBlock(d); if(!b||!(b.resolution.text||b.resolution.outcome)) return `<span class="muted">–</span>`;
+      return (b.resolution.outcome?`<span class="chip ${outcomeCls(b.resolution.outcome)}">${esc(b.resolution.outcome)}</span>`:"")+(b.resolution.text?`<div class="clamp" title="${esc(b.resolution.text)}">${esc(b.resolution.text)}</div>`:""); }},
+  {key:"cats",   label:"Categories",            cell:(c,m,d)=>d.categories.length?d.categories.map(n=>catChip(n,d)).join(""):`<span class="muted">–</span>`},
 ];
 function drawHead(){
   $("thead").innerHTML=COLS.map(col=>{
@@ -691,7 +770,8 @@ function visibleConvs(){
     if(!q) return true;
     const m=convMeta(c);
     const hay=[c.conversationId,m.remote,m.ani,m.dnis,m.media,nm("user",m.userIds),nm("queue",m.queueIds),nm("wrap",m.wrapIds),nm("campaign",m.campaignIds),
-      ...d.categories,...d.summaries.flatMap(s=>s.fields.map(f=>f[1])),...d.insights.map(i=>i.title+" "+i.description)].join(" ").toLowerCase();
+      ...d.categories,...d.blocks.flatMap(b=>[b.details,b.aiDetails,b.reason.text,b.resolution.text,b.resolution.outcome,b.followup.text,...b.keyPoints.flat(),...b.predicted.map(p=>p.name)]),
+      ...d.insights.map(i=>i.title+" "+i.description)].join(" ").toLowerCase();
     return hay.includes(q);
   });
   const dir=state.sort.dir==="asc"?1:-1;
@@ -711,25 +791,45 @@ function render(){
 /* ============ Expanded card: summary left | key points, categories, insights right ============ */
 function detailHtml(id){
   const d=state.detail.get(id); if(!d) return `<span class="muted">Loading…</span>`;
-  const sumBlock=s=>(s.title?`<div class="muted" style="font-size:12px;margin:0 0 4px">${esc(s.title)}</div>`:"")+
-    s.fields.map(([k,v])=>k==="Summary"?`<div class="sumtext">${esc(splitSummaryText(v).text)}</div>`:`<div class="field"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
-  const sums=primarySummary(d);
-  let left=`<h4>Summary</h4>`;
-  if(!sums.length) left+=`<span class="muted">No summary returned.</span>`;
-  else {
-    left+=sumBlock(sums[0]);
-    if(sums.length>1) left+=`<details class="more"><summary>Other summary versions (${sums.length-1})</summary>${sums.slice(1).map(s=>`<div class="ver">${sumBlock(s)}</div>`).join("")}</details>`;
-  }
-  let right="";
-  if(d.keyPoints.length) right+=`<div class="dsec"><h4>Insights</h4><table class="kv">${d.keyPoints.map(([k,v])=>
-      `<tr><td class="k">${esc(k)}</td><td>${v.length<=14?`<span class="chip neutral">${esc(v)}</span>`:esc(v)}</td></tr>`).join("")}</table></div>`;
-  right+=`<div class="dsec"><h4>Categories</h4>${d.categories.length?d.categories.map(n=>`<span class="chip">${esc(n)}</span>`).join(""):`<span class="muted">No categories detected.</span>`}</div>`;
+  const conv=state.conversations.find(c=>c.conversationId===id), m=conv?convMeta(conv):{wrapIds:[]};
+  const when=s=>s?new Date(s).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";
+  const srcLabel=d.source==="copilot"?"Agent Copilot (structured, kept ~10 days)":"Speech and text analytics (long-term copy, text only)";
+  const multi=d.blocks.length>1;
+  let left=`<h4>Summary</h4>`, right="";
+  d.blocks.forEach((b,i)=>{
+    const who=b.agentId?(state.names.user.get(b.agentId)||""):"";
+    left+=`<div class="sblock">`+(multi?`<div class="sagent">${esc(who||`Agent ${i+1}`)}</div>`:"");
+    left+=`<div class="badges">`+(b.editedText
+      ?`<span class="badge ed">Edited by agent${b.editedById?` · ${esc(state.names.user.get(b.editedById)||"")}`:""}${b.editedAt?` · ${esc(when(b.editedAt))}`:""}</span>`
+      :`<span class="badge ai">AI generated</span>`)+`</div>`;
+    left+=`<div class="sumtext">${esc(b.details||"")}</div>`;
+    if(b.editedText&&b.aiDetails&&b.aiDetails.trim()!==b.details.trim())
+      left+=`<details class="more"><summary>Show AI-generated original</summary><div class="ver sumtext">${esc(b.aiDetails)}</div></details>`;
+    left+=`</div>`;
+
+    const sec=(title,body)=>`<div class="dsec">${multi&&i===0&&title==="Reason for call"?"":""}<h4>${title}${multi?` · ${esc(who||`Agent ${i+1}`)}`:""}</h4>${body}</div>`;
+    if(b.reason.text) right+=sec("Reason for call",`<div class="ititle">${esc(b.reason.text)}</div>${b.reason.desc?`<div class="muted small">${esc(b.reason.desc)}</div>`:""}`);
+    if(b.resolution.text||b.resolution.outcome) right+=sec("Resolution",(b.resolution.outcome?`<span class="chip ${outcomeCls(b.resolution.outcome)}">${esc(b.resolution.outcome)}</span>`:"")+
+      (b.resolution.text?`<div class="ititle">${esc(b.resolution.text)}</div>`:"")+(b.resolution.desc?`<div class="muted small">${esc(b.resolution.desc)}</div>`:""));
+    if(b.followup.text) right+=sec("Follow-up",`<div>${esc(b.followup.text)}</div>${b.followup.desc?`<div class="muted small">${esc(b.followup.desc)}</div>`:""}`);
+    if(b.keyPoints.length) right+=sec("Insights",`<table class="kv">${b.keyPoints.map(([k,v])=>
+      `<tr><td class="k">${esc(k)}</td><td>${v.length<=14?`<span class="chip neutral">${esc(v)}</span>`:esc(v)}</td></tr>`).join("")}</table>`);
+    if(b.predicted.length){
+      const chosen=m.wrapIds.map(x=>state.names.wrap.get(x)).filter(Boolean);
+      right+=sec("AI-suggested wrap-up",`<table class="kv">${b.predicted.map(p=>`<tr><td>${esc(p.name)}${(chosen.includes(p.name)||m.wrapIds.includes(p.id))?' <span class="chip">✓ chosen</span>':""}</td><td class="nowrap muted">${pct(p.conf)}</td></tr>`).join("")}</table>`
+        +(chosen.length?`<div class="muted small">Agent's wrap-up: ${esc(chosen.join(", "))}</div>`:""));
+    }
+  });
+  if(!d.blocks.length) left+=`<span class="muted">No summary returned.</span>`;
+  right+=`<div class="dsec"><h4>Categories</h4>${d.categories.length?d.categories.map(n=>catChip(n,d)).join("")+
+    d.categories.filter(n=>d.catInfo[n]).map(n=>`<div class="muted small">${esc(n)}: ${esc(d.catInfo[n])}</div>`).join(""):`<span class="muted">No categories detected.</span>`}</div>`;
   if(d.insights.length) right+=`<div class="dsec"><h4>AI Insights</h4>`+d.insights.map(i=>`<div class="icard"><div class="itype">${esc(INS_LABEL[i.type]||i.type)}${i.outcome?` <span class="chip ${outcomeCls(i.outcome)}">${esc(i.outcome)}</span>`:""}</div>
       ${i.title?`<div class="ititle">${esc(i.title)}</div>`:""}${i.description?`<div>${esc(i.description)}</div>`:""}</div>`).join("")+`</div>`;
-  else if(!d.keyPoints.length) right+=`<div class="dsec"><h4>Insights</h4><span class="muted">No insights for this interaction.</span></div>`;
+  if(!d.hasStructured&&d.source==="sta") right=`<div class="dsec muted small">Reason, resolution and insights are kept by Agent Copilot for about 10 days; after that only the summary text remains.</div>`+right;
   let h=`<div class="dcard"><div class="dgrid"><div class="dleft">${left}</div><div class="dright">${right}</div></div>`;
   if(d.errors.length) h+=`<div class="statusbar err">${d.errors.map(esc).join("<br>")}</div>`;
-  h+=`<details class="raw"><summary>Raw API responses (${esc(d.summarySource||"")})</summary><pre>${esc(JSON.stringify({summaries:d.summariesRaw,categories:d.categoriesRaw},null,2))}</pre></details></div>`;
+  h+=`<div class="srcline muted">Source: ${esc(srcLabel)}</div>`;
+  h+=`<details class="raw"><summary>Raw API responses</summary><pre>${esc(JSON.stringify(d.raw,null,2))}</pre></details></div>`;
   return h;
 }
 
@@ -748,13 +848,21 @@ const XCOLS=[  // key, English header, Greek header, default on
   ["queue","Queue","Ουρά",1],
   ["campaign","Campaign","Καμπάνια",1],
   ["wrapup","Wrap-up","Κωδικός ολοκλήρωσης",1],
+  ["aiWrapup","AI-suggested Wrap-up","Προτεινόμενος κωδικός (AI)",1],
+  ["aiWrapupMatch","AI wrap-up matches agent","Ταύτιση κωδικού AI",0],
+  ["reason","Reason for call","Λόγος κλήσης",1],
+  ["reasonDesc","Reason details","Λόγος κλήσης – λεπτομέρειες",0],
+  ["resolution","Resolution","Επίλυση",1],
+  ["resolutionDesc","Resolution details","Επίλυση – λεπτομέρειες",0],
+  ["outcome","Outcome","Έκβαση",1],
+  ["followup","Follow-up","Επόμενα βήματα",0],
   ["categories","Categories","Κατηγορίες",1],
   ["summary","Summary","Σύνοψη",1],
+  ["summaryAi","AI-generated summary","Σύνοψη AI (αρχική)",0],
+  ["edited","Edited by agent","Επεξεργασία από agent",1],
+  ["editedBy","Edited by","Επεξεργάστηκε από",0],
   ["insights","Insights","Insights",1],
-  ["aiReason","AI Reason","AI Λόγος επικοινωνίας",0],
-  ["aiResolution","AI Resolution","AI Επίλυση",0],
-  ["aiOutcome","AI Outcome","AI Έκβαση",0],
-  ["aiActions","AI Action items","AI Ενέργειες",0],
+  ["source","Source","Πηγή",0],
   ["link","Genesys Cloud link","Σύνδεσμος Genesys Cloud",0],
 ];
 const DUR_LABEL={ms:{en:"ms",el:"ms"},s:{en:"seconds",el:"δευτερόλεπτα"},hms:{en:"hh:mm:ss",el:"ωω:λλ:δδ"},ms_text:{en:"m s",el:"λ δ"}};
@@ -778,6 +886,7 @@ function openExport(){
     zones.filter(z=>z!==local).map(z=>`<option value="${z}">${esc(z.replace(/_/g," "))} (${off(z)})</option>`).join("");
   $("xTz").value=p.tz&&[...$("xTz").options].some(o=>o.value===p.tz)?p.tz:local;
   const on=new Set(p.cols||XCOLS.filter(c=>c[3]).map(c=>c[0]));
+  if(p.cols){ const known=new Set(p.known||[]); XCOLS.forEach(([k,,,def])=>{ if(def&&!known.has(k)) on.add(k); }); }
   $("xCols").innerHTML=XCOLS.map(([k,en])=>`<label class="cb"><input type="checkbox" value="${k}" ${on.has(k)?"checked":""}>${esc(en)}</label>`).join("");
   syncAllCols(); syncFormat();
   $("xCount").textContent=`${visibleConvs().length} interaction(s) will be exported.`;
@@ -805,30 +914,37 @@ function fmtDur(ms,mode){
 function buildExport(opt){
   const convs=visibleConvs(), lang=opt.lang;
   const cols=XCOLS.filter(c=>opt.cols.includes(c[0]));
-  // insight labels (from "• Label: value" lines) → one column each, in first-seen order
+  const yes=lang==="el"?"Ναι":"Yes", no=lang==="el"?"Όχι":"No";
+  // insight labels → one column each, in first-seen order
   const insLabels=[];
-  if(opt.splitIns) convs.forEach(c=>(state.detail.get(c.conversationId)?.keyPoints||[]).forEach(([k])=>{ const l=k||"Insight"; if(!insLabels.includes(l)) insLabels.push(l); }));
+  if(opt.splitIns) convs.forEach(c=>(mainBlock(state.detail.get(c.conversationId))?.keyPoints||[]).forEach(([k])=>{ const l=k||"Insight"; if(!insLabels.includes(l)) insLabels.push(l); }));
   const head=[];
   cols.forEach(([k,en,el])=>{
     if(k==="insights"&&opt.splitIns){ insLabels.forEach(l=>head.push(l)); return; }
     let t=lang==="el"?el:en; if(k==="duration"&&opt.durHdr) t+=` (${DUR_LABEL[opt.dur][lang]})`; head.push(t);
   });
   const rows=convs.map(c=>{
-    const m=convMeta(c), d=state.detail.get(c.conversationId);
-    const s=primarySummary(d)[0], st=s?.fields.find(f=>f[0]==="Summary");
-    const joinIns=type=>insOf(d,type).map(i=>[i.title,i.description].filter(Boolean).join(": ")).join(" | ");
+    const m=convMeta(c), d=state.detail.get(c.conversationId), b=mainBlock(d)||{reason:{},resolution:{},followup:{},keyPoints:[],predicted:[]};
     const durMs=c.conversationEnd?new Date(c.conversationEnd)-new Date(c.conversationStart):null;
+    const chosen=m.wrapIds.map(id=>state.names.wrap.get(id)).filter(Boolean), top=b.predicted[0];
+    const all=k=>d.blocks.map(x=>k(x)).filter(Boolean).join(" | ");      // multi-leg: join all agent legs
     const val={
       conversationId:c.conversationId, start:fmtDate(new Date(c.conversationStart),opt.tz), end:c.conversationEnd?fmtDate(new Date(c.conversationEnd),opt.tz):"",
       users:nm("user",m.userIds), remote:m.remote, ani:m.ani, dnis:m.dnis, media:m.media, direction:m.dir, duration:fmtDur(durMs,opt.dur),
-      queue:nm("queue",m.queueIds), campaign:nm("campaign",m.campaignIds), wrapup:nm("wrap",m.wrapIds), categories:d.categories.join("; "),
-      summary:st?splitSummaryText(st[1]).text:"", insights:d.keyPoints.map(([k,v])=>k?`${k}: ${v}`:v).join(" | "),
-      aiReason:joinIns("Reason"), aiResolution:joinIns("Resolution"), aiOutcome:insOf(d,"Resolution").map(i=>i.outcome).filter(Boolean).join(" | "),
-      aiActions:joinIns("ActionItem"), link:`${appsHost()}/directory/#/analytics/interactions/${c.conversationId}/admin`,
+      queue:nm("queue",m.queueIds), campaign:nm("campaign",m.campaignIds), wrapup:chosen.join(", "),
+      aiWrapup:top?`${top.name}${top.conf!=null?` (${Math.round(top.conf*100)}%)`:""}`:"",
+      aiWrapupMatch:top&&chosen.length?((chosen.includes(top.name)||m.wrapIds.includes(top.id))?yes:no):"",
+      reason:all(x=>x.reason.text), reasonDesc:all(x=>x.reason.desc), resolution:all(x=>x.resolution.text), resolutionDesc:all(x=>x.resolution.desc),
+      outcome:all(x=>x.resolution.outcome), followup:all(x=>x.followup.text), categories:d.categories.join("; "),
+      summary:all(x=>x.details), summaryAi:all(x=>x.aiDetails), edited:d.blocks.some(x=>x.editedText)?yes:no,
+      editedBy:all(x=>x.editedById?state.names.user.get(x.editedById)||x.editedById:""),
+      insights:b.keyPoints.map(([k,v])=>k?`${k}: ${v}`:v).join(" | "),
+      source:d.source==="copilot"?"Agent Copilot":"Speech and text analytics",
+      link:`${appsHost()}/directory/#/analytics/interactions/${c.conversationId}/admin`,
     };
     const r=[];
     cols.forEach(([k])=>{
-      if(k==="insights"&&opt.splitIns){ const kp=new Map(d.keyPoints.map(([a,b])=>[a||"Insight",b])); insLabels.forEach(l=>r.push(kp.get(l)??"")); return; }
+      if(k==="insights"&&opt.splitIns){ const kp=new Map(b.keyPoints.map(([a,v])=>[a||"Insight",v])); insLabels.forEach(l=>r.push(kp.get(l)??"")); return; }
       r.push(val[k]);
     });
     return r;
@@ -902,7 +1018,7 @@ function runExport(){
   if(!cols.length) return setStatus("xStatus","Select at least one column.",true);
   const opt={format:$("xFormat").value,cols,splitIns:$("xSplitIns").checked,dur:$("xDur").value,durHdr:$("xDurHdr").checked,
     tz:$("xTz").value,lang:$("xLang").value,delim:$("xDelim").value==="\\t"?"\t":$("xDelim").value};
-  xSavePrefs({...opt,delim:$("xDelim").value});
+  xSavePrefs({...opt,delim:$("xDelim").value,known:XCOLS.map(c=>c[0])});
   try{
     const data=buildExport(opt), safe=name.replace(/[\\\/:*?"<>|]+/g,"_");
     if(opt.format==="xlsx") download(toXlsx(data,name),`${safe}.xlsx`);
