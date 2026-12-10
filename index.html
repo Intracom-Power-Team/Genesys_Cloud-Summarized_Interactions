@@ -640,8 +640,8 @@ const SECTION_RE=[
   ["followup",/^\s*(follow[- ]?up|next steps|επόμενα βήματα|ενέργειες συνέχειας)\s*:\s*(.*)$/i],
   ["details",/^\s*(details|summary|λεπτομέρειες|σύνοψη)\s*:\s*(.*)$/i],
 ];
-function parseSummaryText(text){
-  const {text:body,points}=splitSummaryText(text);
+function parseSummaryText(text,keepBullets){
+  const {text:body,points}=keepBullets?{text:String(text||"").trim(),points:[]}:splitSummaryText(text);
   const sec={reason:[],resolution:[],followup:[],details:[]}; let cur=null, found=false;
   for(const line of body.split(/\r?\n/)){
     let hit=null;
@@ -656,9 +656,10 @@ const stripLabel=s=>String(s||"").replace(/^[\s•●▪◦\-\*]+/,"").replace(/
 function copilotBlocks(j){
   return (j.sessionSummaries||[]).map(ss=>{
     const aiText=ss.text||"", editedText=ss.editedSummary?.text||"";
-    const pa=parseSummaryText(aiText), pe=editedText?parseSummaryText(editedText):null;
-    const pick=(...v)=>v.find(x=>x&&String(x).trim())||"";
     const ents=(ss.extractedEntities||[]).map(e=>[stripLabel(e.label),String(e.value??"").trim()]).filter(([k,v])=>k||v);
+    // when custom insights (extracted entities) exist, they replace the key points, so keep every bullet in the summary text
+    const pa=parseSummaryText(aiText,ents.length>0), pe=editedText?parseSummaryText(editedText,ents.length>0):null;
+    const pick=(...v)=>v.find(x=>x&&String(x).trim())||"";
     return {
       agentId:ss.participants?.[0]?.id||"", aiText, editedText,
       editedById:editedText?(ss.lastEditedBy?.user?.id||""):"", editedAt:editedText?(ss.editedSummary?.dateModified||""):"",
