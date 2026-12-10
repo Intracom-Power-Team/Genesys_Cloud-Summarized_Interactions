@@ -626,7 +626,9 @@ function splitSummaryText(text){
   const keep=[], points=[];
   for(const line of String(text||"").split(/\r?\n/)){
     const m=line.match(BULLET);
-    if(m){ const i=m[1].indexOf(":"); points.push(i>0?[m[1].slice(0,i).trim(),m[1].slice(i+1).trim()]:["",m[1].trim()]); }
+    // only short "Label: value" bullets are key points; narrative bullets (e.g. Virtual Agent summaries) stay in the text
+    const i=m?m[1].indexOf(":"):-1, label=i>0?m[1].slice(0,i).trim():"";
+    if(m&&label&&label.length<=40&&label.split(/\s+/).length<=5) points.push([label,m[1].slice(i+1).trim()]);
     else keep.push(line);
   }
   return {text:keep.join("\n").replace(/\n{3,}/g,"\n\n").trim(),points};
